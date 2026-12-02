@@ -150,19 +150,21 @@ def _composite_with_mask(
             mode="bilinear", align_corners=False,
         ).permute(0, 2, 3, 1)
 
-    m = mask
-    if m.dim() == 2:
-        m = m[None]
+    # Normalise every mask layout to a single [H, W] plane:
+    #   [H, W] | [B, H, W] | [B, H, W, C]  (ComfyUI uses [B,H,W]; pad nodes [H,W])
+    m = mask.detach().float()
     if m.dim() == 4:
-        m = m[..., 0]
-    m = m[:1] if m.shape[0] > 1 else m
-    if m.shape[-2:] != (orig.shape[1], orig.shape[2]):
+        m = m[..., 0]           # drop channels
+    if m.dim() == 3:
+        m = m[0]                # first batch item
+    if m.dim() != 2:
+        raise ZImageRunError(f"mask 形状异常：{tuple(mask.shape)}（应为 [H,W] 或 [B,H,W]）")
+
+    if m.shape != (orig.shape[1], orig.shape[2]):
         m = torch.nn.functional.interpolate(
-            m[None, None], size=(orig.shape[1], orig.shape[2]), mode="bilinear",
-            align_corners=False,
+            m[None, None], size=(orig.shape[1], orig.shape[2]),
+            mode="bilinear", align_corners=False,
         )[0, 0]
-    else:
-        m = m[0]
 
     if feather > 0:
         k = feather * 2 + 1
@@ -810,6 +812,15 @@ class ZImageMlxSampler:
             result = _pil_to_tensor(image)
 
         if mask is not None and init_image is not None:
+            _m = mask.detach().float()
+            if _m.dim() == 4:
+                _m = _m[..., 0]
+            _m = _m.reshape(-1)
+            if float(_m.max()) <= 1e-6:
+                _say("[ZImage-MLX] 警告：mask 全黑 -> 整张图都会保留原样，没有任何区域被重绘。"
+                     "扩图请把 ImagePadForOutpaint 的【遮罩】输出接到 mask（不是 LoadImage 的遮罩）")
+            elif float(_m.min()) >= 1.0 - 1e-6:
+                _say("[ZImage-MLX] 警告：mask 全白 -> 整张图都会被重绘（等于纯图生图）")
             result = _composite_with_mask(result, init_image, mask,
                                           _as_int(mask_feather, 0, 0, 256, "mask_feather"))
         return (result,)

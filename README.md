@@ -297,7 +297,12 @@ strength reproduces the padded grey border almost exactly:
 | 0.30 | flat grey, std 1.4 (nothing invented) |
 | 0.15 | real content, std 31.3 |
 
-`mask_feather` (0–256) softens the seam; 32–64 works well. A reference graph ships as
+`mask_feather` (0–256) softens the seam; 32–64 works well.
+
+**Wire the mask from `ImagePadForOutpaint`'s MASK output, not from `LoadImage`.** LoadImage's mask is
+the image's alpha channel — usually all black — which keeps the whole frame and repaints nothing. The
+sampler now logs a warning when the mask is entirely black or entirely white, and accepts `[H,W]`,
+`[B,H,W]` and `[B,H,W,C]` masks (it used to crash on a batched mask). A reference graph ships as
 `workflows/zimage_turbo_outpaint_mlx.json`.
 
 ### EasyCache (step reuse)
