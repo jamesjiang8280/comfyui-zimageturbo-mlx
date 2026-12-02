@@ -36,7 +36,7 @@ from typing import Any
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from .runner import (ZImageRunError, _say, find_python, render_control_hint,
                      run_controlnet, run_generate)
@@ -1052,6 +1052,99 @@ class ZImageMlxLoraStack:
         return (cfg,)
 
 
+class ZImageMlxOutpaintPad:
+    """Pad a canvas for outpainting with a *continuation* fill instead of flat grey.
+
+    Flat grey is a weak cue: Z-Image happily reproduces it (measured border std 1.3
+    at strength 0.6). Smearing the edge pixels upward/downward gives the model
+    colour and gradient to continue, which is what makes the new area look attached.
+    Outputs the padded IMAGE and a MASK in ComfyUI's convention (white = new area),
+    sized to a multiple of 32 so the sampler does not have to rescale.
+    """
+
+    CATEGORY = "ZImage MLX"
+
+    @classmethod
+    def INPUT_TYPES(cls) -> dict[str, Any]:
+        return {
+            "required": {
+                "image": ("IMAGE",),
+                "left": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 8}),
+                "top": ("INT", {"default": 256, "min": 0, "max": 2048, "step": 8}),
+                "right": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 8}),
+                "bottom": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 8}),
+                "mode": (
+                    ["smear", "grey", "mirror"],
+                    {"default": "smear",
+                     "tooltip": "smear=拉伸边缘并模糊（推荐）；grey=ComfyUI 原版灰底；mirror=镜像"},
+                ),
+                "blur": ("INT", {"default": 40, "min": 0, "max": 200, "step": 4,
+                                 "tooltip": "smear 模式的模糊半径；越大越抽象，模型越自由"}),
+                "feathering": ("INT", {"default": 48, "min": 0, "max": 256, "step": 4,
+                                       "tooltip": "遮罩边缘柔化（接到采样器的 mask 时生效）"}),
+            },
+        }
+
+    RETURN_TYPES = ("IMAGE", "MASK")
+    RETURN_NAMES = ("image", "mask")
+    FUNCTION = "pad"
+
+    def pad(self, image, left=0, top=256, right=0, bottom=0, mode="smear",
+            blur=40, feathering=48):
+        pil = _tensor_to_pil(image)
+        w, h = pil.size
+        left, top, right, bottom = (max(0, int(v)) for v in (left, top, right, bottom))
+
+        # round the canvas up to a multiple of 32 so the sampler keeps the size
+        tw, th = w + left + right, h + top + bottom
+        pad_w = (-tw) % 32
+        pad_h = (-th) % 32
+        left += pad_w // 2
+        right += pad_w - pad_w // 2
+        top += pad_h // 2
+        bottom += pad_h - pad_h // 2
+        tw, th = w + left + right, h + top + bottom
+
+        canvas = Image.new("RGB", (tw, th), (128, 128, 128))
+        if mode == "mirror":
+            canvas = pil.resize((tw, th))
+            canvas.paste(pil, (left, top))
+        else:
+            canvas.paste(pil, (left, top))
+            if mode == "smear":
+                if top > 0:
+                    s = pil.crop((0, 0, w, max(1, min(8, h)))).resize((w, top))
+                    if blur > 0:
+                        s = s.filter(ImageFilter.GaussianBlur(blur))
+                    canvas.paste(s, (left, 0))
+                if bottom > 0:
+                    s = pil.crop((0, h - max(1, min(8, h)), w, h)).resize((w, bottom))
+                    if blur > 0:
+                        s = s.filter(ImageFilter.GaussianBlur(blur))
+                    canvas.paste(s, (left, top + h))
+                if left > 0:
+                    s = pil.crop((0, 0, max(1, min(8, w)), h)).resize((left, h))
+                    if blur > 0:
+                        s = s.filter(ImageFilter.GaussianBlur(blur))
+                    canvas.paste(s, (0, top))
+                if right > 0:
+                    s = pil.crop((w - max(1, min(8, w)), 0, w, h)).resize((right, h))
+                    if blur > 0:
+                        s = s.filter(ImageFilter.GaussianBlur(blur))
+                    canvas.paste(s, (left + w, top))
+
+        m = torch.ones((th, tw), dtype=torch.float32)
+        m[top:top + h, left:left + w] = 0.0
+        if feathering > 0:
+            k = feathering * 2 + 1
+            m = torch.nn.functional.avg_pool2d(
+                torch.nn.functional.pad(m[None, None], (feathering,) * 4, mode="replicate"),
+                kernel_size=k, stride=1,
+            )[0, 0]
+        _say(f"[ZImage-MLX] 扩图板：{w}x{h} -> {tw}x{th}（{mode}，blur={blur}，feather={feathering}）")
+        return (_pil_to_tensor(canvas), m)
+
+
 class ZImageMlxEasyCache:
     """Enable mflux's StepCache for Z-Image-Turbo MLX (config in, config out).
 
@@ -1114,6 +1207,7 @@ NODE_CLASS_MAPPINGS = {
     "ZImage MLX EasyCache": ZImageMlxEasyCache,
     "ZImage MLX LoRA": ZImageMlxLoraLoader,
     "ZImage MLX LoRA Stack": ZImageMlxLoraStack,
+    "ZImage MLX Outpaint Pad": ZImageMlxOutpaintPad,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -1123,6 +1217,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ZImage MLX EasyCache": "Z-Image-Turbo MLX EasyCache",
     "ZImage MLX LoRA": "Z-Image-Turbo MLX LoRA",
     "ZImage MLX LoRA Stack": "Z-Image-Turbo MLX LoRA Stack",
+    "ZImage MLX Outpaint Pad": "Z-Image-Turbo MLX 扩图板",
 }
 
 _say(f"[ZImage-MLX] nodes v{VERSION} loaded")

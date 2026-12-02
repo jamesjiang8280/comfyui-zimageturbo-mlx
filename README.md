@@ -274,6 +274,34 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### ZImage MLX 扩图板 (outpaint pad)
+
+`Z-Image-Turbo MLX 扩图板` pads a canvas for outpainting with a **continuation fill** instead of flat
+grey. Grey is a weak cue — Z-Image reproduces it almost verbatim (border std 1.3), so the new area
+comes back as a blank band. Smearing the edge pixels into the new area gives the model colour and
+gradient to continue, and the canvas is rounded up to a multiple of 32 so nothing gets rescaled.
+
+| input | default | notes |
+|---|---|---|
+| `image` | — | source |
+| `left/top/right/bottom` | 0/256/0/0 | how far to extend |
+| `mode` | smear | `smear` (recommended), `grey` (ComfyUI behaviour), `mirror` |
+| `blur` | 40 | smear softness; higher = more freedom for the model |
+| `feathering` | 48 | softens the returned MASK |
+
+Outputs `image` + `mask` (white = new area). Measured on a 814×1002 photo with the head cropped, adding
+256 px on top:
+
+| strategy | top band std | verdict |
+|---|---|---|
+| grey canvas, mask, s=0.15 | 26.5 | generated, but a hard seam remains |
+| smear canvas, mask, s=0.30, feather 160 | 29.9 | good head, faint seam line |
+| **smear canvas, no mask, s=0.35** | — | **seamless, recommended** |
+
+Leaving `mask` unconnected repaints the whole frame, so the body is re-rendered too (close, not
+identical). Connecting the mask keeps the original pixels exactly but a very light boundary stays
+visible — for "add the missing head" the unmasked path looks better.
+
 ### Mask / outpainting (扩图)
 
 The Sampler takes an optional `mask` (`MASK`): **white = regenerate, black = keep the input
