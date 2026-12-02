@@ -130,6 +130,51 @@ def _tensor_to_pil(image: torch.Tensor) -> Image.Image:
     return Image.fromarray(arr, "RGBA" if arr.shape[-1] == 4 else "RGB")
 
 
+def _composite_with_mask(
+    generated: torch.Tensor,
+    original: torch.Tensor,
+    mask: torch.Tensor,
+    feather: int,
+) -> torch.Tensor:
+    """generated where mask is white, original where black (ComfyUI convention).
+
+    mflux's Z-Image pipeline has no mask argument, so the model repaints the whole
+    canvas and we keep only the region the mask allows to change. For outpainting
+    the padded area is white, so the subject stays pixel-identical.
+    """
+    gen = generated
+    orig = original
+    if gen.shape[1:3] != orig.shape[1:3]:
+        gen = torch.nn.functional.interpolate(
+            gen.permute(0, 3, 1, 2), size=(orig.shape[1], orig.shape[2]),
+            mode="bilinear", align_corners=False,
+        ).permute(0, 2, 3, 1)
+
+    m = mask
+    if m.dim() == 2:
+        m = m[None]
+    if m.dim() == 4:
+        m = m[..., 0]
+    m = m[:1] if m.shape[0] > 1 else m
+    if m.shape[-2:] != (orig.shape[1], orig.shape[2]):
+        m = torch.nn.functional.interpolate(
+            m[None, None], size=(orig.shape[1], orig.shape[2]), mode="bilinear",
+            align_corners=False,
+        )[0, 0]
+    else:
+        m = m[0]
+
+    if feather > 0:
+        k = feather * 2 + 1
+        m = torch.nn.functional.avg_pool2d(
+            torch.nn.functional.pad(m[None, None], (feather,) * 4, mode="replicate"),
+            kernel_size=k, stride=1,
+        )[0, 0]
+
+    a = m.clamp(0.0, 1.0)[None, :, :, None]
+    return (gen * a + orig * (1.0 - a)).clamp(0.0, 1.0)
+
+
 def _pil_to_tensor(image: Image.Image) -> torch.Tensor:
     arr = np.asarray(image.convert("RGB")).astype(np.float32) / 255.0
     return torch.from_numpy(arr)[None, ...]
@@ -592,6 +637,15 @@ class ZImageMlxSampler:
                     "IMAGE",
                     {"tooltip": "接图片 → 图生图（用图片自身尺寸；width/height 会被忽略）"},
                 ),
+                "mask": (
+                    "MASK",
+                    {"tooltip": "遮罩：白=重新生成，黑=保留原图（接 ImagePadForOutpaint 的 MASK 即可扩图）"},
+                ),
+                "mask_feather": (
+                    "INT",
+                    {"default": 0, "min": 0, "max": 256, "step": 8,
+                     "tooltip": "额外柔化遮罩边缘的像素数，0=沿用遮罩自身的羽化"},
+                ),
                 "image_strength": (
                     "FLOAT",
                     {"default": 0.6, "min": 0.05, "max": 1.0, "step": 0.05,
@@ -620,9 +674,16 @@ class ZImageMlxSampler:
         seed: int,
         image: torch.Tensor | None = None,
         image_strength: float = 0.6,
+        mask: torch.Tensor | None = None,
+        mask_feather: int = 0,
         control: dict[str, Any] | None = None,
     ):
         prompt = _as_str(prompt, "", "prompt", allow_numbers=True)
+        if mask is not None and image is None:
+            raise ZImageRunError(
+                "接了 mask 但没有 image：遮罩要和底图一起用。\n"
+                "扩图请用 ImagePadForOutpaint 同时给出 IMAGE 和 MASK。"
+            )
 
         init_image = None
         if image is not None:
@@ -746,7 +807,12 @@ class ZImageMlxSampler:
 
             image = Image.open(out_path)
             image.load()
-            return (_pil_to_tensor(image),)
+            result = _pil_to_tensor(image)
+
+        if mask is not None and init_image is not None:
+            result = _composite_with_mask(result, init_image, mask,
+                                          _as_int(mask_feather, 0, 0, 256, "mask_feather"))
+        return (result,)
 
 
 class ZImageMlxControlNet:

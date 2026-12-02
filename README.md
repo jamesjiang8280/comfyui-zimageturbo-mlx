@@ -274,6 +274,32 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### Mask / outpainting (扩图)
+
+The Sampler takes an optional `mask` (`MASK`): **white = regenerate, black = keep the input
+pixels** — the same convention as ComfyUI's inpainting nodes, so `ImagePadForOutpaint` plugs straight
+in.
+
+```
+LoadImage ─▶ ImagePadForOutpaint ─┬─ IMAGE ─┐
+                                  └─ MASK ──┴─▶ ZImage MLX Sampler ─▶ SaveImage
+```
+
+mflux's Z-Image pipeline has no mask argument, so the node does the masking itself: the model repaints
+the whole canvas and the result is composited back through the (feathered) mask. The masked-out area
+therefore stays pixel-identical — measured mean difference 1.7 on the kept region.
+
+⚠️ **`image_strength` must be low for outpainting (0.1–0.2).** It is a *retention* value, so a high
+strength reproduces the padded grey border almost exactly:
+
+| strength | border after generation |
+|---|---|
+| 0.30 | flat grey, std 1.4 (nothing invented) |
+| 0.15 | real content, std 31.3 |
+
+`mask_feather` (0–256) softens the seam; 32–64 works well. A reference graph ships as
+`workflows/zimage_turbo_outpaint_mlx.json`.
+
 ### EasyCache (step reuse)
 
 `Z-Image-Turbo MLX EasyCache` sits between the Loader and the Sampler and turns on mflux's
