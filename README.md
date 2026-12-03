@@ -284,7 +284,8 @@ gradient to continue, and the canvas is rounded up to a multiple of 32 so nothin
 | input | default | notes |
 |---|---|---|
 | `image` | — | source |
-| `left/top/right/bottom` | 0/256/0/0 | how far to extend |
+| `target_width` / `target_height` | 0 / 0 | when both > 0 the output is **exactly** this size: the source is scaled to fit, centred, the rest is generated |
+| `left/top/right/bottom` | 0/256/0/0 | used when no target size is given |
 | `mode` | smear | `smear` (recommended), `grey` (ComfyUI behaviour), `mirror` |
 | `blur` | 40 | smear softness; higher = more freedom for the model |
 | `feathering` | 48 | softens the returned MASK |
@@ -301,6 +302,21 @@ Outputs `image` + `mask` (white = new area). Measured on a 814×1002 photo with 
 Leaving `mask` unconnected repaints the whole frame, so the body is re-rendered too (close, not
 identical). Connecting the mask keeps the original pixels exactly but a very light boundary stays
 visible — for "add the missing head" the unmasked path looks better.
+
+### Reframing to a fixed size (e.g. 1376×768)
+
+`target_width`/`target_height` make the pad node emit exactly that canvas: the photo is scaled to fit,
+centred, and the leftover bands are generated. For a 1440×1120 photo → 1376×768 the content lands at
+987×768 with 194 px bands on each side.
+
+| recipe | subject | seam |
+|---|---|---|
+| **mask unconnected, strength 0.30** | re-rendered (same outfit/pose, skin and face drift) | none |
+| **mask connected, strength 0.15, mask_feather 160** | original pixels kept (mean diff 2.6) | soft transition band (~36 grey levels over 160 px) |
+
+Neither gives you both: mflux's Z-Image has no mask argument, so the mask is applied after the fact.
+Pick preservation (mask) or perfect blending (no mask). Keep `image_strength` low (0.15–0.3): it is a
+retention value, so 0.5+ reproduces the padded bands instead of generating them.
 
 ### Mask / outpainting (扩图)
 

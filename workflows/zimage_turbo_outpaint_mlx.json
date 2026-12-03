@@ -74,7 +74,7 @@
         "example.png",
         "image"
       ],
-      "title": "原图（头顶被裁掉）"
+      "title": "原图"
     },
     {
       "id": 3,
@@ -84,8 +84,8 @@
         360
       ],
       "size": [
-        300,
-        260
+        320,
+        300
       ],
       "flags": {},
       "order": 2,
@@ -117,14 +117,17 @@
         "Node name for S&R": "ZImage MLX Outpaint Pad"
       },
       "widgets_values": [
+        1376,
+        768,
         0,
-        256,
+        0,
         0,
         0,
         "smear",
         40,
         48
-      ]
+      ],
+      "title": "扩图板（指定 1376x768）"
     },
     {
       "id": 4,
@@ -150,6 +153,11 @@
           "name": "image",
           "type": "IMAGE",
           "link": 3
+        },
+        {
+          "name": "mask",
+          "type": "MASK",
+          "link": 4
         }
       ],
       "outputs": [
@@ -157,7 +165,7 @@
           "name": "image",
           "type": "IMAGE",
           "links": [
-            4
+            5
           ]
         }
       ],
@@ -165,13 +173,13 @@
         "Node name for S&R": "ZImage MLX Sampler"
       },
       "widgets_values": [
-        "一个韩国网红美女，黑色长直发，露出完整头部与面部，白色高领长袖紧身上衣，蓝色牛仔裤，双手抱胸，夜晚街道，写实摄影",
-        1024,
-        1024,
+        "一个在泳池里的美女，头靠在泳池边，白色湿透的比基尼，清澈蓝色泳池水面，阳光反射，写实摄影，横构图",
+        1376,
+        768,
         8,
-        77,
+        31,
         160,
-        0.35
+        0.15
       ]
     },
     {
@@ -192,7 +200,7 @@
         {
           "name": "images",
           "type": "IMAGE",
-          "link": 4
+          "link": 5
         }
       ],
       "outputs": [],
@@ -208,11 +216,11 @@
       "type": "Note",
       "pos": [
         380,
-        660
+        700
       ],
       "size": [
         460,
-        210
+        230
       ],
       "flags": {},
       "order": 5,
@@ -223,7 +231,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "补头/扩图：扩图板 smear 模式把边缘拉伸+模糊成新画布，比灰色更容易衔接\n推荐：不接 mask，image_strength 0.35 —— 整张重绘，没有接缝（身体会被轻微重画）\n想保留原图逐像素：把扩图板的 mask 接到采样器，mask_feather 160（会有很淡的分界）"
+        "扩图到固定尺寸：扩图板填 target_width/height（=1376x768），左右留白自动生成\n两种取向二选一：\n  A 不接 mask + image_strength 0.30 → 无接缝，但人物会被重画\n  B 接 mask + strength 0.15 + mask_feather 160 → 人物逐像素保留，边界有淡淡过渡带"
       ]
     }
   ],
@@ -254,6 +262,14 @@
     ],
     [
       4,
+      3,
+      1,
+      4,
+      2,
+      "MASK"
+    ],
+    [
+      5,
       4,
       0,
       5,
