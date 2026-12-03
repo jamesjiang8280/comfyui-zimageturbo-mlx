@@ -274,50 +274,6 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
-### ZImage MLX 扩图板 (outpaint pad)
-
-`Z-Image-Turbo MLX 扩图板` pads a canvas for outpainting with a **continuation fill** instead of flat
-grey. Grey is a weak cue — Z-Image reproduces it almost verbatim (border std 1.3), so the new area
-comes back as a blank band. Smearing the edge pixels into the new area gives the model colour and
-gradient to continue, and the canvas is rounded up to a multiple of 32 so nothing gets rescaled.
-
-| input | default | notes |
-|---|---|---|
-| `image` | — | source |
-| `target_width` / `target_height` | 0 / 0 | when both > 0 the output is **exactly** this size: the source is scaled to fit, centred, the rest is generated |
-| `left/top/right/bottom` | 0/256/0/0 | used when no target size is given |
-| `mode` | smear | `smear` (recommended), `grey` (ComfyUI behaviour), `mirror` |
-| `blur` | 40 | smear softness; higher = more freedom for the model |
-| `feathering` | 48 | softens the returned MASK |
-
-Outputs `image` + `mask` (white = new area). Measured on a 814×1002 photo with the head cropped, adding
-256 px on top:
-
-| strategy | top band std | verdict |
-|---|---|---|
-| grey canvas, mask, s=0.15 | 26.5 | generated, but a hard seam remains |
-| smear canvas, mask, s=0.30, feather 160 | 29.9 | good head, faint seam line |
-| **smear canvas, no mask, s=0.35** | — | **seamless, recommended** |
-
-Leaving `mask` unconnected repaints the whole frame, so the body is re-rendered too (close, not
-identical). Connecting the mask keeps the original pixels exactly but a very light boundary stays
-visible — for "add the missing head" the unmasked path looks better.
-
-### Reframing to a fixed size (e.g. 1376×768)
-
-`target_width`/`target_height` make the pad node emit exactly that canvas: the photo is scaled to fit,
-centred, and the leftover bands are generated. For a 1440×1120 photo → 1376×768 the content lands at
-987×768 with 194 px bands on each side.
-
-| recipe | subject | seam |
-|---|---|---|
-| **mask unconnected, strength 0.30** | re-rendered (same outfit/pose, skin and face drift) | none |
-| **mask connected, strength 0.15, mask_feather 160** | original pixels kept (mean diff 2.6) | soft transition band (~36 grey levels over 160 px) |
-
-Neither gives you both: mflux's Z-Image has no mask argument, so the mask is applied after the fact.
-Pick preservation (mask) or perfect blending (no mask). Keep `image_strength` low (0.15–0.3): it is a
-retention value, so 0.5+ reproduces the padded bands instead of generating them.
-
 ### Mask / outpainting (扩图)
 
 The Sampler takes an optional `mask` (`MASK`): **white = regenerate, black = keep the input

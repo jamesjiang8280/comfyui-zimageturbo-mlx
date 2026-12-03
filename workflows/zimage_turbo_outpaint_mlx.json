@@ -1,6 +1,6 @@
 {
   "last_node_id": 6,
-  "last_link_id": 4,
+  "last_link_id": 5,
   "nodes": [
     {
       "id": 1,
@@ -78,7 +78,7 @@
     },
     {
       "id": 3,
-      "type": "ZImage MLX Outpaint Pad",
+      "type": "ImagePadForOutpaint",
       "pos": [
         380,
         360
@@ -99,14 +99,14 @@
       ],
       "outputs": [
         {
-          "name": "image",
+          "name": "IMAGE",
           "type": "IMAGE",
           "links": [
             3
           ]
         },
         {
-          "name": "mask",
+          "name": "MASK",
           "type": "MASK",
           "links": [
             4
@@ -114,20 +114,16 @@
         }
       ],
       "properties": {
-        "Node name for S&R": "ZImage MLX Outpaint Pad"
+        "Node name for S&R": "ImagePadForOutpaint"
       },
       "widgets_values": [
-        1376,
-        768,
+        0,
+        256,
         0,
         0,
-        0,
-        0,
-        "smear",
-        40,
-        48
+        40
       ],
-      "title": "扩图板（指定 1376x768）"
+      "title": "外补画板"
     },
     {
       "id": 4,
@@ -231,7 +227,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "扩图到固定尺寸：扩图板填 target_width/height（=1376x768），左右留白自动生成\n两种取向二选一：\n  A 不接 mask + image_strength 0.30 → 无接缝，但人物会被重画\n  B 接 mask + strength 0.15 + mask_feather 160 → 人物逐像素保留，边界有淡淡过渡带"
+        "扩图：ImagePadForOutpaint 输出 IMAGE+MASK（白=新区域）\nimage_strength 是保留度，要重画留白区就得调低（0.15~0.3）\n接 mask 保留原图 / 不接 mask 整张重绘更无缝"
       ]
     }
   ],

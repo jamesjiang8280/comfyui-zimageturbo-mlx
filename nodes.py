@@ -36,7 +36,7 @@ from typing import Any
 
 import numpy as np
 import torch
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from .runner import (ZImageRunError, _say, find_python, render_control_hint,
                      run_controlnet, run_generate)
@@ -1052,136 +1052,6 @@ class ZImageMlxLoraStack:
         return (cfg,)
 
 
-class ZImageMlxOutpaintPad:
-    """Pad a canvas for outpainting with a *continuation* fill instead of flat grey.
-
-    Two ways to size the canvas:
-
-    * ``target_width`` / ``target_height`` (both > 0): the source is scaled to fit
-      inside that frame, centred, and the leftover is filled — the output is then
-      exactly that size, which is how you force a 1376x768 render.
-    * otherwise the four margins are used and the result is rounded up to a
-      multiple of 32.
-
-    Flat grey is a weak cue (Z-Image reproduces it verbatim), so the default fill
-    smears the edge pixels into the new area: it carries the photo's colour and
-    gradient, which is what makes an extension look attached.
-    """
-
-    CATEGORY = "ZImage MLX"
-
-    @classmethod
-    def INPUT_TYPES(cls) -> dict[str, Any]:
-        return {
-            "required": {
-                "image": ("IMAGE",),
-                "target_width": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 32,
-                                         "tooltip": ">0 且 target_height 也 >0 时，输出固定为该尺寸"}),
-                "target_height": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 32}),
-                "left": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 8}),
-                "top": ("INT", {"default": 256, "min": 0, "max": 2048, "step": 8}),
-                "right": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 8}),
-                "bottom": ("INT", {"default": 0, "min": 0, "max": 2048, "step": 8}),
-                "mode": (
-                    ["smear", "grey", "mirror"],
-                    {"default": "smear",
-                     "tooltip": "smear=拉伸边缘并模糊（推荐）；grey=ComfyUI 原版灰底；mirror=镜像"},
-                ),
-                "blur": ("INT", {"default": 40, "min": 0, "max": 200, "step": 4}),
-                "feathering": ("INT", {"default": 48, "min": 0, "max": 256, "step": 4}),
-            },
-        }
-
-    RETURN_TYPES = ("IMAGE", "MASK")
-    RETURN_NAMES = ("image", "mask")
-    FUNCTION = "pad"
-
-    # ------------------------------------------------------------------ helpers
-    @staticmethod
-    def _fill(canvas: Image.Image, box, mode: str, blur: int, pil: Image.Image,
-              src_box) -> None:
-        """Fill ``box`` (l, t, r, b in canvas space) from the source image."""
-        l, t, r, b = box
-        if r <= l or b <= t:
-            return
-        x0, y0, x1, y1 = src_box
-        w, h = x1 - x0, y1 - y0
-
-        if mode == "mirror":
-            # reflect the source edge into the empty band
-            if b <= y0 or t >= y1:            # horizontal band above/below
-                band = pil.crop((x0, y0, x1, min(y0 + 4, y1)))
-                tile = band.transpose(Image.FLIP_TOP_BOTTOM).resize((r - l, b - t))
-            else:                              # vertical band left/right
-                band = pil.crop((x0, y0, min(x0 + 4, x1), y1))
-                tile = band.transpose(Image.FLIP_LEFT_RIGHT).resize((r - l, b - t))
-            canvas.paste(tile, (l, t))
-            return
-
-        # smear: stretch the nearest 8px strip over the band
-        if b <= y0:                            # above
-            strip = pil.crop((x0, y0, x1, min(y0 + 8, y1)))
-        elif t >= y1:                          # below
-            strip = pil.crop((x0, max(y1 - 8, y0), x1, y1))
-        elif r <= x0:                          # left
-            strip = pil.crop((x0, y0, min(x0 + 8, x1), y1))
-        else:                                  # right
-            strip = pil.crop((max(x1 - 8, x0), y0, x1, y1))
-        tile = strip.resize((r - l, b - t))
-        if blur > 0:
-            tile = tile.filter(ImageFilter.GaussianBlur(blur))
-        canvas.paste(tile, (l, t))
-
-    def pad(self, image, target_width=0, target_height=0, left=0, top=256, right=0,
-            bottom=0, mode="smear", blur=40, feathering=48):
-        pil = _tensor_to_pil(image)
-        w, h = pil.size
-        left, top, right, bottom = (max(0, int(v)) for v in (left, top, right, bottom))
-        tw_th = (int(target_width), int(target_height))
-
-        if tw_th[0] > 0 and tw_th[1] > 0:
-            tw = max(32, (tw_th[0] // 32) * 32)
-            th = max(32, (tw_th[1] // 32) * 32)
-            # contain: scale the source so it fits, keep its aspect
-            scale = min(tw / w, th / h, 1.0) if (w > tw or h > th) else min(tw / w, th / h)
-            nw, nh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
-            nw, nh = min(nw, tw), min(nh, th)
-            placed = pil.resize((nw, nh), Image.LANCZOS)
-            left, top = (tw - nw) // 2, (th - nh) // 2
-            right, bottom = tw - nw - left, th - nh - top
-        else:
-            tw, th = w + left + right, h + top + bottom
-            pad_w, pad_h = (-tw) % 32, (-th) % 32
-            left += pad_w // 2
-            right += pad_w - pad_w // 2
-            top += pad_h // 2
-            bottom += pad_h - pad_h // 2
-            tw, th = w + left + right, h + top + bottom
-            placed = pil
-
-        canvas = Image.new("RGB", (tw, th), (128, 128, 128))
-        canvas.paste(placed, (left, top))
-        pw, ph = placed.size
-        src_box = (0, 0, pw, ph)
-
-        if mode != "grey":
-            for box in ((0, 0, tw, top), (0, top + ph, tw, th),
-                        (0, top, left, top + ph), (left + pw, top, tw, top + ph)):
-                self._fill(canvas, box, mode, blur, placed, src_box)
-
-        m = torch.ones((th, tw), dtype=torch.float32)
-        m[top:top + ph, left:left + pw] = 0.0
-        if feathering > 0:
-            k = feathering * 2 + 1
-            m = torch.nn.functional.avg_pool2d(
-                torch.nn.functional.pad(m[None, None], (feathering,) * 4, mode="replicate"),
-                kernel_size=k, stride=1,
-            )[0, 0]
-        _say(f"[ZImage-MLX] 扩图板：{w}x{h} -> {tw}x{th}"
-             f"（内容 {pw}x{ph} @ {left},{top}，{mode}，blur={blur}，feather={feathering}）")
-        return (_pil_to_tensor(canvas), m)
-
-
 class ZImageMlxEasyCache:
     """Enable mflux's StepCache for Z-Image-Turbo MLX (config in, config out).
 
@@ -1244,7 +1114,6 @@ NODE_CLASS_MAPPINGS = {
     "ZImage MLX EasyCache": ZImageMlxEasyCache,
     "ZImage MLX LoRA": ZImageMlxLoraLoader,
     "ZImage MLX LoRA Stack": ZImageMlxLoraStack,
-    "ZImage MLX Outpaint Pad": ZImageMlxOutpaintPad,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -1254,7 +1123,6 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "ZImage MLX EasyCache": "Z-Image-Turbo MLX EasyCache",
     "ZImage MLX LoRA": "Z-Image-Turbo MLX LoRA",
     "ZImage MLX LoRA Stack": "Z-Image-Turbo MLX LoRA Stack",
-    "ZImage MLX Outpaint Pad": "Z-Image-Turbo MLX 扩图板",
 }
 
 _say(f"[ZImage-MLX] nodes v{VERSION} loaded")
