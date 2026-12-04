@@ -274,6 +274,22 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### 参数错位的教训（widgets_values 是位置敏感的）
+
+ComfyUI 的工作流 JSON 里 `widgets_values` **按位置**对应 `object_info` 的输入顺序，写错顺序不会报错，
+只会让界面上的参数错位。这次踩到的三处：
+
+| 节点 | 正确顺序 | 之前写错成 |
+|---|---|---|
+| `ImageCrop` | `width, height, x, y` | `x, y, width, height` |
+| `ImageScale` | `upscale_method, width, height, crop` | `width, height, upscale_method, crop` |
+| `ZImage MLX Sampler` | `…, seed, control_after_generate, …` | 少了 `control_after_generate`，后面全部前移一位 |
+
+另外 `control_after_generate` 只是前端控件，**不能**出现在 API 请求里；节点的 `inputs` 槽也必须显式
+声明（名字要和 `object_info` 一致），否则连线解析不到。
+
+验证方法：把工作流 JSON 按同一套位置规则转成 API prompt 再 `POST /prompt`，能跑通就说明参数没错位。
+
 ### Outpaint 工作流（已端到端验证）
 
 `Z-Image-Turbo MLX Outpaint.json` 现在是四步链路，并用 ComfyUI 的 `/prompt` API 实跑过（1376×768，success）：
