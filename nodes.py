@@ -669,6 +669,7 @@ class ZImageMlxSampler:
     @classmethod
     def INPUT_TYPES(cls) -> dict[str, Any]:
         return {
+            "hidden": {"unique_id": "UNIQUE_ID"},
             "required": {
                 "zimage_mlx_model": ("ZIMAGE_MLX_CONFIG",),
                 "prompt": (
@@ -748,6 +749,7 @@ class ZImageMlxSampler:
         image_strength: float = 0.6,
         mask: torch.Tensor | None = None,
         mask_feather: int = 0,
+        unique_id: str | None = None,
         prefill: str = "none",
         mat_stride: int = 256,
         mat_blend: str = "hanning",
@@ -791,16 +793,35 @@ class ZImageMlxSampler:
         bar = None
         if comfy_utils is not None:
             try:
-                bar = comfy_utils.ProgressBar(steps)
+                bar = comfy_utils.ProgressBar(100, node_id=unique_id)
+            except TypeError:
+                bar = comfy_utils.ProgressBar(100)
             except Exception:
                 bar = None
 
-        def on_progress(step: int, total: int) -> None:
+        def emit(phase: str, step: int, total: int, overall: float) -> None:
+            """Drive the node-level bar (0-100) plus the text overlay."""
             if bar is not None:
                 try:
-                    bar.update_absolute(min(step, total), total)
+                    bar.update_absolute(int(round(overall * 100)), 100)
                 except Exception:
                     pass
+            try:
+                from server import PromptServer
+
+                PromptServer.instance.send_sync("zimage-mlx.progress", {
+                    "node": unique_id,
+                    "phase": phase,
+                    "step": int(step),
+                    "steps": int(total),
+                    "overall": int(round(overall * 100)),
+                })
+            except Exception:
+                pass
+
+        def on_progress(step: int, total: int) -> None:
+            total = max(1, int(total))
+            emit("采样", step, total, 0.25 + 0.70 * min(step, total) / total)
 
         def should_cancel() -> bool:
             if comfy_mm is None:
@@ -836,6 +857,7 @@ class ZImageMlxSampler:
                 _tensor_to_pil(init_image).save(canvas_path)
                 _mask_to_pil(mask, width, height).save(mask_path)
 
+                emit("MAT 预填充", 0, 1, 0.05)
                 prefill_name = str(prefill)
                 if prefill_name.startswith("mat"):
                     weights = mat_weights_path()
@@ -882,6 +904,7 @@ class ZImageMlxSampler:
                     on_log=on_log,
                     should_cancel=should_cancel,
                 )
+                emit("完成", steps, steps, 1.0)
                 result = _pil_to_tensor(Image.open(out_path))
                 return (result,)
 
@@ -938,6 +961,7 @@ class ZImageMlxSampler:
 
             image = Image.open(out_path)
             image.load()
+            emit("完成", steps, steps, 1.0)
             result = _pil_to_tensor(image)
 
         if mask is not None and init_image is not None:

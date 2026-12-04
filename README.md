@@ -290,6 +290,20 @@ ComfyUI 的工作流 JSON 里 `widgets_values` **按位置**对应 `object_info`
 
 验证方法：把工作流 JSON 按同一套位置规则转成 API prompt 再 `POST /prompt`，能跑通就说明参数没错位。
 
+### 实时进度（节点上的百分比）
+
+采样器现在同时给出两层进度：
+
+| 位置 | 内容 | 来源 |
+|---|---|---|
+| 节点底部文字 | `采样 3/9 (33%)   总进度 62%` | `web/zimage_progress.js` 监听自定义事件 `zimage-mlx.progress` |
+| 节点进度条 | 0–100（整轮进度） | `comfy.utils.ProgressBar(100, node_id=…)` |
+| 顶部全局条 | 同上 | 同上（ComfyUI 会显示当前节点的进度） |
+| 控制台 | 每步一行 `[zimage-mlx] 采样 [███…] 3/9 33% …` | 驱动脚本的 stderr |
+
+进度模型：MAT 预填充 0–25%，采样 25–95%，解码/收尾到 100%。节点用 `hidden: {"unique_id": "UNIQUE_ID"}`
+拿到自己的 id，事件里带回 `node / phase / step / steps / overall`，前端按 id 找到节点绘制。
+
 ### Outpaint 工作流（已端到端验证）
 
 `Z-Image-Turbo MLX Outpaint.json` 现在是四步链路，并用 ComfyUI 的 `/prompt` API 实跑过（1376×768，success）：
