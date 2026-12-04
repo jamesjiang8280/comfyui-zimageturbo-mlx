@@ -174,7 +174,7 @@
         768,
         9,
         42,
-        "opencv",
+        "mat-crop",
         0.85,
         40,
         0.15
@@ -229,7 +229,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "扩图（预填充 + 部分去噪，参考「超高清Z-Image-Turbo扩图」工作流）\nImagePadForOutpaint 左右 218 -> 1376x768，接 mask\nprefill=opencv：先用 Telea 修补空区；denoise=0.85 只精修不重画\n若有 MAT/LaMa 节点：上游填好画面后把 prefill 设为 none、denoise 0.6（效果最好）\n提示词写清“左右延续什么”，或接 VQA 节点自动生成"
+        "扩图：ImagePadForOutpaint 左右 218 -> 1376x768，接 mask\nprefill=mat-crop（需 ComfyUI-Inpaint-Nodes + models/inpaint/MAT_*.safetensors）\ndenoise 0.85：只精修 MAT 的预填充，纹理尺度与原图一致\n无 MAT 时用 prefill=opencv + denoise 1.0（会有轻微伪影）"
       ]
     }
   ],

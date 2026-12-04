@@ -274,6 +274,37 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### MAT 预填充（已打通，含尺度修正）
+
+MAT（Mask-Aware Transformer，Places512）已装好：
+
+| 位置 | 说明 |
+|---|---|
+| 权重 | `~/ComfyUI-Shared/models/inpaint/MAT_Places_512_fp16.safetensors`（119 MB，`spacepxl/MAT-inpainting-fp16`） |
+| 架构包 | `custom_nodes/ComfyUI-Inpaint-Nodes`（Acly，GPL-3.0，**运行时依赖，未内联进本仓库**） |
+
+采样器的 `prefill` 现在有 5 个档：
+
+| 值 | 行为 |
+|---|---|
+| `none` | 上游已填好，直接精修 |
+| `mat-crop` | **MAT 按 512 原生窗口分块填充（推荐）**，纹理尺度不丢 |
+| `mat` | MAT 整图缩放到 512 再放大（瓷砖会被放大 3 倍） |
+| `opencv` | Telea 修补 |
+| `mirror` | 镜像 |
+
+`mat-crop` 的做法：以 512×512 原生分辨率窗口（步长 256，余弦权重融合）扫过遮罩带，只把白区写回，
+所以填充的纹理尺度和原图一致。实测 1376×768、9 步：
+
+| 组合 | 左带 | 右带 | 结论 |
+|---|---|---|---|
+| mat（整图） + ZI 0.8 | 蓝色大瓷砖（尺度偏大） | 自然 | 干净但尺度错 |
+| **mat-crop + ZI 0.85** | **细瓷砖、尺度正确** | 自然 | **最佳**（约 95 s） |
+| opencv + ZI 1.0（渐进 3 段） | 尺度对、有白色伪影 | 自然 | 次选 |
+
+MAT 预填充在 ComfyUI 的 Python 里跑（需要 torch），完成后再交给 mflux 驱动做精修，两者通过临时
+PNG 交接；`ZIMAGE_MLX_MAT_PKG` 可覆盖架构包路径，`models/inpaint/MAT_*.safetensors` 会被自动发现。
+
 ### MAT 预填充（已下载并实测）
 
 MAT（Mask-Aware Transformer，Places512）已放到 `~/ComfyUI-Shared/models/inpaint/MAT_Places_512_fp16.safetensors`

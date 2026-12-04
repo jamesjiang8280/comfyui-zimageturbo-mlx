@@ -384,6 +384,32 @@ def render_control_hint(
     return out_path
 
 
+def run_mat_prefill(
+    *,
+    python: str,
+    canvas: Path,
+    mask: Path,
+    out_path: Path,
+    weights: Path,
+    mat_pkg: str = "",
+    mode: str = "crop",
+) -> Path:
+    """MAT pre-fill in a 512-window pass (needs torch -> run with ComfyUI's python)."""
+    script = Path(__file__).resolve().parent / "scripts" / "mat_prefill.py"
+    cmd = [python, str(script), "--canvas", str(canvas), "--mask", str(mask),
+           "--out", str(out_path), "--weights", str(weights), "--mode", mode]
+    if mat_pkg:
+        cmd += ["--mat-pkg", str(mat_pkg)]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    if proc.returncode != 0 or not out_path.is_file():
+        detail = (proc.stdout or "") + (proc.stderr or "")
+        raise ZImageRunError("MAT 预填充失败：\n" + detail[-600:])
+    for line in (proc.stdout or "").splitlines():
+        if line.startswith("[mat]"):
+            _say(line)
+    return out_path
+
+
 def run_inpaint(
     *,
     python: str,

@@ -39,7 +39,7 @@ import torch
 from PIL import Image
 
 from .runner import (ZImageRunError, _say, find_python, render_control_hint,
-                     run_controlnet, run_generate, run_inpaint)
+                     run_controlnet, run_generate, run_inpaint, run_mat_prefill)
 
 try:  # optional: progress bar + interruption, only available inside ComfyUI
     import comfy.model_management as comfy_mm
@@ -205,6 +205,34 @@ def mlx_root() -> Path:
 
 def default_model_dir() -> Path:
     return mlx_root() / "Z-Image-Turbo"
+
+
+def mat_weights_path() -> Path | None:
+    """First MAT_*.safetensors under ComfyUI's models/inpaint (or the shared dir)."""
+    roots = [Path.home() / "ComfyUI-Shared" / "models" / "inpaint"]
+    try:
+        import folder_paths
+
+        roots.insert(0, Path(folder_paths.models_dir) / "inpaint")
+    except Exception:
+        pass
+    for root in roots:
+        if root.is_dir():
+            for f in sorted(root.glob("MAT_*.safetensors")):
+                return f
+    return None
+
+
+def mat_pkg_dir() -> str:
+    """Directory that contains the GPL `mat` package (ComfyUI-Inpaint-Nodes)."""
+    env = os.environ.get("ZIMAGE_MLX_MAT_PKG", "").strip()
+    if env and (Path(env) / "mat" / "__init__.py").is_file():
+        return env
+    base = Path(__file__).resolve().parent.parent
+    for cand in base.glob("*[Ii]npaint*"):
+        if (cand / "mat" / "__init__.py").is_file():
+            return str(cand)
+    return ""
 
 
 def lora_root() -> Path:
@@ -658,10 +686,10 @@ class ZImageMlxSampler:
                     {"tooltip": "遮罩：白=重新生成（潜空间重绘），黑=逐像素保留原图"},
                 ),
                 "prefill": (
-                    ["none", "opencv", "mirror"],
+                    ["none", "opencv", "mirror", "mat", "mat-crop"],
                     {"default": "none",
-                     "tooltip": "空区预填充：none=画面已由上游节点填好（推荐，如 MAT/LaMa）；"
-                                "opencv=Telea 修补；mirror=镜像"},
+                     "tooltip": "空区预填充：none=上游已填好；mat-crop=MAT 512 窗口（尺度正确，推荐）；"
+                                "mat=MAT 整图缩放；opencv=Telea；mirror=镜像"},
                 ),
                 "denoise": (
                     "FLOAT",
@@ -788,6 +816,28 @@ class ZImageMlxSampler:
                 mask_path = tmp_dir / "mask.png"
                 _tensor_to_pil(init_image).save(canvas_path)
                 _mask_to_pil(mask, width, height).save(mask_path)
+
+                prefill_name = str(prefill)
+                if prefill_name.startswith("mat"):
+                    weights = mat_weights_path()
+                    if weights is None:
+                        raise ZImageRunError(
+                            "选了 MAT 预填充，但没找到权重。\n"
+                            "把 MAT_Places_512_fp16.safetensors 放到 models/inpaint/ 下，"
+                            "或改用 prefill=opencv。"
+                        )
+                    prefilled = tmp_dir / "prefilled.png"
+                    _say(f"[ZImage-MLX] MAT 预填充（{prefill_name}）：{weights.name}")
+                    run_mat_prefill(
+                        python=sys.executable,
+                        canvas=canvas_path,
+                        mask=mask_path,
+                        out_path=prefilled,
+                        weights=weights,
+                        mat_pkg=mat_pkg_dir(),
+                        mode="crop" if prefill_name == "mat-crop" else "full",
+                    )
+                    canvas_path = prefilled
                 _say(f"[ZImage-MLX] 走潜空间 inpaint：只重绘遮罩区，遮罩外保持原图"
                      f"（向外扩张 {_as_int(mask_feather, 24, 0, 128, 'mask_feather')}px）")
                 out_path = tmp_dir / "inpaint.png"
@@ -804,7 +854,7 @@ class ZImageMlxSampler:
                     quantize=str(zimage_mlx_model.get("quantize") or "4"),
                     mask_grow=_as_int(mask_feather, 40, 0, 128, "mask_feather"),
                     mask_blur=3,
-                    prefill=str(prefill),
+                    prefill="none" if prefill_name.startswith("mat") else prefill_name,
                     denoise=_as_float(denoise, 0.6, 0.1, 1.0, "denoise"),
                     out_path=out_path,
                     on_progress=on_progress,
