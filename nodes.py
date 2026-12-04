@@ -657,6 +657,17 @@ class ZImageMlxSampler:
                     "MASK",
                     {"tooltip": "遮罩：白=重新生成（潜空间重绘），黑=逐像素保留原图"},
                 ),
+                "prefill": (
+                    ["none", "opencv", "mirror"],
+                    {"default": "none",
+                     "tooltip": "空区预填充：none=画面已由上游节点填好（推荐，如 MAT/LaMa）；"
+                                "opencv=Telea 修补；mirror=镜像"},
+                ),
+                "denoise": (
+                    "FLOAT",
+                    {"default": 0.6, "min": 0.1, "max": 1.0, "step": 0.05,
+                     "tooltip": "去噪比例：0.6=只精修预填充（参考工作流同款），1.0=整块重画"},
+                ),
                 "mask_feather": (
                     "INT",
                     {"default": 40, "min": 0, "max": 128, "step": 8,
@@ -692,6 +703,8 @@ class ZImageMlxSampler:
         image_strength: float = 0.6,
         mask: torch.Tensor | None = None,
         mask_feather: int = 0,
+        prefill: str = "none",
+        denoise: float = 0.6,
         control: dict[str, Any] | None = None,
     ):
         prompt = _as_str(prompt, "", "prompt", allow_numbers=True)
@@ -791,7 +804,8 @@ class ZImageMlxSampler:
                     quantize=str(zimage_mlx_model.get("quantize") or "4"),
                     mask_grow=_as_int(mask_feather, 40, 0, 128, "mask_feather"),
                     mask_blur=3,
-                    mirror_fill=True,
+                    prefill=str(prefill),
+                    denoise=_as_float(denoise, 0.6, 0.1, 1.0, "denoise"),
                     out_path=out_path,
                     on_progress=on_progress,
                     on_log=on_log,

@@ -274,6 +274,37 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### 参考工作流解析：预填充 + 部分去噪
+
+社区那套「超高清 Z-Image 扩图」不是纯扩散重绘，而是三段式：
+
+1. `ImagePadForOutpaint` 扩画布 → `GrowMaskWithBlur` 软化遮罩；
+2. **`INPAINT_InpaintWithModel` + MAT/LaMa 权重**把空区先“填死”（真实感的色块/结构/水面）；
+3. `SetLatentNoiseMask` + `KSampler(denoise=0.6, steps=9, cfg=1)` 只对这个已填好的画布做**精修**；
+   提示词由 `Qwen3_VQA` 看图生成，末尾再挂一个 Unblur LoRA 提升锐度。
+
+关键点：**扩散模型不从噪声画空区，只修预填充**。这正好绕开我们之前“灰底 → 模型乱画/保留”的死结。
+
+Sampler 现在支持等价参数：
+
+| 参数 | 说明 |
+|---|---|
+| `prefill` | `none` 画面已由上游填好（推荐，配 MAT/LaMa）；`opencv` 用 Telea 修补；`mirror` 镜像 |
+| `denoise` | 0.6 ≈ 只精修（同参考工作流）；1.0 = 整块重画（旧行为） |
+
+实测（1376×768、9 步）：
+
+| prefill | denoise | 结果 |
+|---|---|---|
+| opencv | 0.6 | 空区仍是灰（Telea 在 218px 宽带上只能抹灰，模型不敢改） |
+| mirror | 0.6 | 镜像出“第二个脸”，鬼影 |
+| opencv | **0.85** | 水面/瓷砖补上，但有残留伪影（悬空的手） |
+| 无（上游已填） | **0.6** | 参考工作流的效果；需要 MAT/LaMa 权重 |
+
+结论：**预填充的质量决定上限**。Telea 只能抹灰，镜像会复制人体；想要参考工作流那种效果，装一个
+轻量 inpaint 模型（`MAT_Places512_G_fp16`，约 250MB，ComfyUI-Inpaint 节点包自带），把它的输出接到
+`image`、`prefill=none`、`denoise=0.6` 即可。
+
 ### True latent inpainting (mask = only repaint that area)
 
 Connecting `mask` to the Sampler no longer composites afterwards — it switches to `scripts/

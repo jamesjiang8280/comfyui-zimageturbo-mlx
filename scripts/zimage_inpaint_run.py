@@ -38,6 +38,13 @@ def main() -> int:
     ap.add_argument("--quantize", type=int, default=None, choices=[3, 4, 5, 6, 8])
     ap.add_argument("--mask-blur", type=int, default=0,
                     help="latent-space feather for the mask (in latent cells)")
+    ap.add_argument("--prefill", choices=["opencv", "mirror", "none"], default="opencv",
+                    help="how to fill the padded band before denoising: opencv=Telea/NS "
+                         "inpaint (like the MAT pre-fill in commercial workflows), "
+                         "mirror=reflect edges, none=leave the grey pad")
+    ap.add_argument("--denoise", type=float, default=0.6,
+                    help="share of the schedule to run (0.6 = refine the pre-fill, "
+                         "1.0 = regenerate from noise like before)")
     ap.add_argument("--mirror-fill", action="store_true",
                     help="replace the padded band with mirrored content before encoding, "
                          "so the model continues the subject instead of inventing water")
@@ -92,6 +99,52 @@ def main() -> int:
     sched = config.scheduler
     sigmas = sched.sigmas
     print(f"[inpaint] sigmas={len(sigmas)} first={float(sigmas[0]):.3f} last={float(sigmas[-1]):.3f}", flush=True)
+
+    # --- encode the canvas and build the latent-space mask -------------------
+    from mflux.models.common.vae.vae_util import VAEUtil
+    from mflux.utils.image_util import ImageUtil
+
+    canvas = Image.open(args.image).convert("RGB").resize((W, H), Image.LANCZOS)
+
+    prefill = "mirror" if args.mirror_fill else args.prefill
+    if prefill != "none":
+        m_full = np.asarray(Image.open(args.mask).convert("L").resize((W, H), Image.BILINEAR))
+        src_px = np.asarray(canvas).copy()
+
+        if prefill == "opencv":
+            # Telea inpaint propagates the surrounding structure into the band, the same
+            # role the MAT/LaMa pre-fill plays in the commercial outpaint workflows.
+            import cv2
+
+            m3 = (m_full > 127).astype(np.uint8) * 255
+            bgr = cv2.cvtColor(src_px, cv2.COLOR_RGB2BGR)
+            filled = cv2.inpaint(bgr, m3, 7, cv2.INPAINT_TELEA)
+            src_px = cv2.cvtColor(filled, cv2.COLOR_BGR2RGB)
+        else:                                   # mirror
+            keep = m_full < 127
+            fill_cols = np.where(m_full.max(axis=0) > 127)[0]
+            fill_rows = np.where(m_full.max(axis=1) > 127)[0]
+            content_cols = np.where(keep.any(axis=0))[0]
+            if len(content_cols):
+                x0, x1 = int(content_cols.min()), int(content_cols.max())
+                if fill_cols.size and fill_cols.min() < x0:
+                    band_w = x0
+                    src_px[:, :band_w] = np.flip(src_px[:, x0:x0 + band_w], axis=1)[:, :band_w]
+                if fill_cols.size and fill_cols.max() > x1:
+                    band_w = W - x1 - 1
+                    src_px[:, x1 + 1:] = np.flip(src_px[:, x1 - band_w + 1:x1 + 1], axis=1)[:, :band_w]
+                content_rows = np.where(keep.any(axis=1))[0]
+                y0, y1 = int(content_rows.min()), int(content_rows.max())
+                if fill_rows.size and fill_rows.min() < y0:
+                    band_h = y0
+                    src_px[:band_h, :] = np.flip(src_px[y0:y0 + band_h, :], axis=0)
+                if fill_rows.size and fill_rows.max() > y1:
+                    band_h = H - y1 - 1
+                    src_px[y1 + 1:, :] = np.flip(src_px[y1 - band_h + 1:y1 + 1, :], axis=0)
+
+        canvas = Image.fromarray(src_px)
+        canvas.save(str(Path(args.output).with_suffix(".canvas.png")))
+        print(f"[inpaint] prefill={prefill} (canvas written next to the output)", flush=True)
 
     # --- encode the canvas and build the latent-space mask -------------------
     from mflux.models.common.vae.vae_util import VAEUtil
@@ -155,12 +208,17 @@ def main() -> int:
     )
     predict = model._predict(model.transformer)
 
-    start = max(0, min(args.start_step, args.steps - 1))
+    start = args.start_step
+    if start <= 0 and 0.0 < args.denoise < 1.0:
+        start = int(round(args.steps * (1.0 - args.denoise)))
+    start = max(0, min(start, args.steps - 1))
+    print(f"[inpaint] denoise={args.denoise} -> start step {start} "
+          f"({args.steps - start}/{args.steps} steps)", flush=True)
     for t in range(start, args.steps):
         sigma_t = sigmas[t]
         timestep = 1.0 - sigma_t
         if t == start and start > 0:
-            # partial run: begin from the noised original instead of pure noise
+            # partial denoise: start from the (pre-filled) canvas noised to sigma_t
             latents = (1.0 - sigma_t) * clean + sigma_t * noise
 
         pred = predict(

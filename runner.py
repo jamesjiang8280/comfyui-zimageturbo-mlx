@@ -398,7 +398,9 @@ def run_inpaint(
     quantize: str = "4",
     mask_grow: int = 40,
     mask_blur: int = 3,
-    mirror_fill: bool = True,
+    prefill: str = "none",
+    denoise: float = 0.6,
+    mirror_fill: bool = False,
     out_path: Path,
     on_progress: Callable[[int, int], None] | None = None,
     on_log: Callable[[str], None] | None = None,
@@ -422,6 +424,7 @@ def run_inpaint(
     ]
     if quantize and quantize != "bf16":
         cmd += ["--quantize", quantize]
+    cmd += ["--prefill", str(prefill), "--denoise", f"{float(denoise):.3f}"]
     if mirror_fill:
         cmd.append("--mirror-fill")
     mode = f"局部重绘（inpaint，羽化 {mask_grow}px）"

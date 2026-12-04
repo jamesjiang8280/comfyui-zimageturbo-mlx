@@ -169,11 +169,13 @@
         "Node name for S&R": "ZImage MLX Sampler"
       },
       "widgets_values": [
-        "一个在泳池里的美女，头靠在泳池边，黑色长发垂落在水面并向左延伸，白色比基尼与薄纱裙向右侧延续，身体浸在清澈的蓝色泳池水中，白天阳光，写实摄影，画面连续",
+        "一个在泳池里的美女，头靠在泳池边，闭眼，黑色长发，一只手臂举过头顶，白色连体泳装，蓝色瓷砖池壁与清澈池水，白天阳光，写实摄影，画面连续",
         1376,
         768,
-        8,
-        31,
+        9,
+        42,
+        "opencv",
+        0.85,
         40,
         0.15
       ]
@@ -227,7 +229,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "扩图（潜空间重绘 + 镜像引导）：ImagePadForOutpaint 左右 176 -> 1376x768，接 mask\n脚本会把灰边换成镜像的真实内容，模型顺着人物/水面继续画\nmask_feather 40：遮罩向外扩 40px 再羽化\n提示词要写清“左右延续什么”（头发向左、身体向右），否则模型只会补水面\n原图左右有纯黑边（左45/右35px）时先 ImageCrop 裁掉"
+        "扩图（预填充 + 部分去噪，参考「超高清Z-Image-Turbo扩图」工作流）\nImagePadForOutpaint 左右 218 -> 1376x768，接 mask\nprefill=opencv：先用 Telea 修补空区；denoise=0.85 只精修不重画\n若有 MAT/LaMa 节点：上游填好画面后把 prefill 设为 none、denoise 0.6（效果最好）\n提示词写清“左右延续什么”，或接 VQA 节点自动生成"
       ]
     }
   ],
