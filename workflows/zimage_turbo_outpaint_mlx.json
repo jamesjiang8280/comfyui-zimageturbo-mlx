@@ -1,13 +1,13 @@
 {
-  "last_node_id": 6,
-  "last_link_id": 5,
+  "last_node_id": 9,
+  "last_link_id": 9,
   "nodes": [
     {
       "id": 1,
       "type": "ZImage MLX Loader",
       "pos": [
         40,
-        60
+        40
       ],
       "size": [
         400,
@@ -43,7 +43,7 @@
       "type": "LoadImage",
       "pos": [
         40,
-        360
+        340
       ],
       "size": [
         300,
@@ -71,32 +71,26 @@
         "Node name for S&R": "LoadImage"
       },
       "widgets_values": [
-        "example.png",
+        "sdup_0001.jpg",
         "image"
       ],
       "title": "原图"
     },
     {
       "id": 3,
-      "type": "ImagePadForOutpaint",
+      "type": "ImageCrop",
       "pos": [
-        380,
-        360
+        370,
+        340
       ],
       "size": [
-        320,
-        300
+        280,
+        280
       ],
       "flags": {},
       "order": 2,
       "mode": 0,
-      "inputs": [
-        {
-          "name": "image",
-          "type": "IMAGE",
-          "link": 2
-        }
-      ],
+      "inputs": [],
       "outputs": [
         {
           "name": "IMAGE",
@@ -104,12 +98,82 @@
           "links": [
             3
           ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageCrop"
+      },
+      "widgets_values": [
+        45,
+        0,
+        1968,
+        1536
+      ],
+      "title": "① 裁黑边（左45/右35）"
+    },
+    {
+      "id": 4,
+      "type": "ImageScale",
+      "pos": [
+        370,
+        660
+      ],
+      "size": [
+        280,
+        160
+      ],
+      "flags": {},
+      "order": 3,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            4
+          ]
+        }
+      ],
+      "properties": {
+        "Node name for S&R": "ImageScale"
+      },
+      "widgets_values": [
+        1024,
+        768,
+        "lanczos",
+        "disabled"
+      ],
+      "title": "② 缩放到 1024x768"
+    },
+    {
+      "id": 5,
+      "type": "ImagePadForOutpaint",
+      "pos": [
+        690,
+        660
+      ],
+      "size": [
+        300,
+        200
+      ],
+      "flags": {},
+      "order": 4,
+      "mode": 0,
+      "inputs": [],
+      "outputs": [
+        {
+          "name": "IMAGE",
+          "type": "IMAGE",
+          "links": [
+            5
+          ]
         },
         {
           "name": "MASK",
           "type": "MASK",
           "links": [
-            4
+            6
           ]
         }
       ],
@@ -123,21 +187,21 @@
         0,
         0
       ],
-      "title": "外补画板"
+      "title": "③ 扩到 1376x768"
     },
     {
-      "id": 4,
+      "id": 6,
       "type": "ZImage MLX Sampler",
       "pos": [
-        740,
-        60
+        40,
+        720
       ],
       "size": [
-        400,
-        300
+        420,
+        380
       ],
       "flags": {},
-      "order": 3,
+      "order": 5,
       "mode": 0,
       "inputs": [
         {
@@ -148,12 +212,12 @@
         {
           "name": "image",
           "type": "IMAGE",
-          "link": 3
+          "link": 5
         },
         {
           "name": "mask",
           "type": "MASK",
-          "link": 4
+          "link": 6
         }
       ],
       "outputs": [
@@ -161,7 +225,7 @@
           "name": "image",
           "type": "IMAGE",
           "links": [
-            5
+            7
           ]
         }
       ],
@@ -180,27 +244,28 @@
         0.85,
         40,
         0.15
-      ]
+      ],
+      "title": "④ MAT 预填充 + 潜空间精修"
     },
     {
-      "id": 5,
+      "id": 7,
       "type": "SaveImage",
       "pos": [
-        1180,
-        60
+        500,
+        720
       ],
       "size": [
         320,
         320
       ],
       "flags": {},
-      "order": 4,
+      "order": 6,
       "mode": 0,
       "inputs": [
         {
           "name": "images",
           "type": "IMAGE",
-          "link": 5
+          "link": 7
         }
       ],
       "outputs": [],
@@ -212,18 +277,46 @@
       ]
     },
     {
-      "id": 6,
-      "type": "Note",
+      "id": 8,
+      "type": "PreviewImage",
       "pos": [
-        380,
-        700
+        840,
+        660
       ],
       "size": [
-        460,
-        230
+        300,
+        300
       ],
       "flags": {},
-      "order": 5,
+      "order": 7,
+      "mode": 4,
+      "inputs": [
+        {
+          "name": "images",
+          "type": "IMAGE",
+          "link": 8
+        }
+      ],
+      "outputs": [],
+      "properties": {
+        "Node name for S&R": "PreviewImage"
+      },
+      "widgets_values": [],
+      "title": "扩画布预览（调试）"
+    },
+    {
+      "id": 9,
+      "type": "Note",
+      "pos": [
+        840,
+        340
+      ],
+      "size": [
+        400,
+        280
+      ],
+      "flags": {},
+      "order": 8,
       "mode": 0,
       "inputs": [],
       "outputs": [],
@@ -231,7 +324,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "扩图：ImagePadForOutpaint 左右 218 -> 1376x768，接 mask\nprefill=mat-crop + mat_stride=128 + mat_blend=gaussian（最平滑）\ndenoise 0.85：只精修 MAT 预填充，纹理尺度与原图一致\nstride 越小重叠越多越慢（256≈20s，128≈40s）；blend=average 会出现窗口接缝"
+        "扩图四步：\n① ImageCrop 裁掉原图纯黑边（本图 左45 / 右35px，换图需调整）\n② ImageScale 缩到 1024x768（否则 2048 宽 + 176*2 = 2400，尺寸不受控）\n③ ImagePadForOutpaint 左右 176 -> 1376x768，输出 IMAGE+MASK\n④ 采样器 prefill=mat-crop + stride128 + gaussian，denoise 0.85\n\nMAT 依赖：models/inpaint/MAT_Places_512_fp16.safetensors\n＋ custom_nodes/ComfyUI-Inpaint-Nodes"
       ]
     }
   ],
@@ -240,7 +333,7 @@
       1,
       1,
       0,
-      4,
+      6,
       0,
       "ZIMAGE_MLX_CONFIG"
     ],
@@ -257,22 +350,46 @@
       3,
       0,
       4,
-      1,
+      0,
       "IMAGE"
     ],
     [
       4,
-      3,
-      1,
       4,
+      0,
+      5,
+      0,
+      "IMAGE"
+    ],
+    [
+      5,
+      5,
+      0,
+      6,
+      1,
+      "IMAGE"
+    ],
+    [
+      6,
+      5,
+      1,
+      6,
       2,
       "MASK"
     ],
     [
-      5,
-      4,
+      7,
+      6,
       0,
+      7,
+      0,
+      "IMAGE"
+    ],
+    [
+      8,
       5,
+      0,
+      8,
       0,
       "IMAGE"
     ]
@@ -281,7 +398,7 @@
   "config": {},
   "extra": {
     "ds": {
-      "scale": 0.85,
+      "scale": 0.8,
       "offset": [
         0,
         0

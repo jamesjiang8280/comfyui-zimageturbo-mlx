@@ -274,6 +274,27 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### Outpaint 工作流（已端到端验证）
+
+`Z-Image-Turbo MLX Outpaint.json` 现在是四步链路，并用 ComfyUI 的 `/prompt` API 实跑过（1376×768，success）：
+
+```
+LoadImage → ImageCrop（裁黑边，本图 左45/右35）
+          → ImageScale（1024×768）
+          → ImagePadForOutpaint（左右 176 → 1376×768，输出 IMAGE+MASK）
+          → ZImage MLX Sampler（prefill=mat-crop, stride=128, gaussian, denoise=0.85）
+          → SaveImage
+```
+
+两个曾经踩到的坑，现在在工作流里修掉了：
+
+| 现象 | 原因 | 修复 |
+|---|---|---|
+| 输出被压成 1536×1536 | `_snap32` 把按图片推导的尺寸也 clamp 到 1536 | 图片尺寸路径不再上限裁剪（`hi=None`） |
+| 左右出现深色竖带 | 没裁原图黑边，缩放后 ~22/17px，正好落在遮罩生长区 | 默认启用 `ImageCrop`(45/0/1968/1536) |
+
+实测：MAT 预填充 3×8 窗口（stride 128 / gaussian）→ Z-Image 9 步精修，整张约 3 分半，输出干净连续。
+
 ### MAT 预填充（已打通，含尺度修正）
 
 MAT（Mask-Aware Transformer，Places512）已装好：

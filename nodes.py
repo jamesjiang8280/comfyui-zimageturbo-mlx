@@ -114,9 +114,16 @@ def _as_str(value: Any, default: str, name: str, allow_numbers: bool = False) ->
     return default
 
 
-def _snap32(value: int, name: str) -> int:
-    """Z-Image VAE is 8x and the DiT patch is 2x2 -> multiples of 32 are safe."""
-    snapped = max(256, min(1536, int(round(value / 32.0)) * 32))
+def _snap32(value: int, name: str, hi: int | None = 1536) -> int:
+    """Z-Image VAE is 8x and the DiT patch is 2x2 -> multiples of 32 are safe.
+
+    ``hi=None`` keeps the real size (used when it comes from an image, where
+    clamping to 1536 would silently shrink a padded canvas).
+    """
+    snapped = int(round(value / 32.0)) * 32
+    if hi is not None:
+        snapped = min(hi, snapped)
+    snapped = max(256, snapped)
     if snapped != value:
         _fix(name, f"{value} 不是 32 的倍数 -> {snapped}")
     return snapped
@@ -761,8 +768,8 @@ class ZImageMlxSampler:
                 h, w = int(image.shape[1]), int(image.shape[2])
             except Exception:
                 raise ZImageRunError("image 张量形状异常，应为 [B,H,W,C]。")
-            width = _snap32(w, "width(图片)")
-            height = _snap32(h, "height(图片)")
+            width = _snap32(w, "width(图片)", hi=None)
+            height = _snap32(h, "height(图片)", hi=None)
             if (width, height) != (w, h):
                 _say(f"[ZImage-MLX] 输入图 {w}x{h} -> 吸附到 {width}x{height}")
             init_image = image

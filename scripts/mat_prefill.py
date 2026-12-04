@@ -150,6 +150,9 @@ def main() -> int:
 
     canvas = Image.open(args.canvas).convert("RGB")
     mask = Image.open(args.mask).convert("L")
+    if mask.size != canvas.size:                       # 上游尺寸没对齐时兜底
+        print(f"[mat] mask {mask.size} -> canvas {canvas.size}", flush=True)
+        mask = mask.resize(canvas.size, Image.BILINEAR)
     weights = Path(args.weights).expanduser()
     if not weights.is_file():
         print(f"[mat] missing weights: {weights}", file=sys.stderr)
