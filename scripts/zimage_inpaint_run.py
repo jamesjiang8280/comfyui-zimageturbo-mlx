@@ -38,6 +38,9 @@ def main() -> int:
     ap.add_argument("--quantize", type=int, default=None, choices=[3, 4, 5, 6, 8])
     ap.add_argument("--mask-blur", type=int, default=0,
                     help="latent-space feather for the mask (in latent cells)")
+    ap.add_argument("--mirror-fill", action="store_true",
+                    help="replace the padded band with mirrored content before encoding, "
+                         "so the model continues the subject instead of inventing water")
     ap.add_argument("--mask-grow", type=int, default=0,
                     help="dilate the fill region by N pixels before blurring, so the "
                          "feather lands on real photo instead of the padded grey")
@@ -95,6 +98,37 @@ def main() -> int:
     from mflux.utils.image_util import ImageUtil
 
     canvas = Image.open(args.image).convert("RGB").resize((W, H), Image.LANCZOS)
+
+    if args.mirror_fill:
+        # The graph only has a grey pad; mirror the real content into that band here.
+        m_full = np.asarray(Image.open(args.mask).convert("L").resize((W, H), Image.BILINEAR))
+        fill_cols = np.where(m_full.max(axis=0) > 127)[0]
+        fill_rows = np.where(m_full.max(axis=1) > 127)[0]
+        src_px = np.asarray(canvas).copy()
+        keep = m_full < 127
+        # left/right bands
+        content_cols = np.where(keep.any(axis=0))[0]
+        if len(content_cols):
+            x0, x1 = int(content_cols.min()), int(content_cols.max())
+            if fill_cols.size and fill_cols.min() < x0:
+                band_w = x0
+                mirrored = np.flip(src_px[:, x0:x0 + band_w], axis=1)
+                src_px[:, :band_w] = mirrored[:, :band_w]
+            if fill_cols.size and fill_cols.max() > x1:
+                band_w = W - x1 - 1
+                mirrored = np.flip(src_px[:, x1 - band_w + 1:x1 + 1], axis=1)
+                src_px[:, x1 + 1:] = mirrored[:, :band_w]
+            # top/bottom bands
+            content_rows = np.where(keep.any(axis=1))[0]
+            y0, y1 = int(content_rows.min()), int(content_rows.max())
+            if fill_rows.size and fill_rows.min() < y0:
+                band_h = y0
+                src_px[:band_h, :] = np.flip(src_px[y0:y0 + band_h, :], axis=0)
+            if fill_rows.size and fill_rows.max() > y1:
+                band_h = H - y1 - 1
+                src_px[y1 + 1:, :] = np.flip(src_px[y1 - band_h + 1:y1 + 1, :], axis=0)
+        canvas = Image.fromarray(src_px)
+        print("[inpaint] mirrored the padded band from real content", flush=True)
     arr = ImageUtil.to_array(canvas)
     lat = VAEUtil.encode(vae=model.vae, image=arr)
     clean = ZImageLatentCreator.pack_latents(lat, height=H, width=W)      # (16,1,H/8,W/8)

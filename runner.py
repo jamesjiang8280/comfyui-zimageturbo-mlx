@@ -396,8 +396,9 @@ def run_inpaint(
     steps: int = 8,
     seed: int = 42,
     quantize: str = "4",
-    mask_grow: int = 24,
+    mask_grow: int = 40,
     mask_blur: int = 3,
+    mirror_fill: bool = True,
     out_path: Path,
     on_progress: Callable[[int, int], None] | None = None,
     on_log: Callable[[str], None] | None = None,
@@ -421,6 +422,8 @@ def run_inpaint(
     ]
     if quantize and quantize != "bf16":
         cmd += ["--quantize", quantize]
+    if mirror_fill:
+        cmd.append("--mirror-fill")
     mode = f"局部重绘（inpaint，羽化 {mask_grow}px）"
     _say(f"[zimage-mlx] 开始{mode} {width}x{height} steps={steps} seed={seed} "
          f"quant={quantize} model={Path(model).name}")

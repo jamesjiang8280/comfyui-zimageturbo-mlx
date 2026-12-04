@@ -791,6 +791,7 @@ class ZImageMlxSampler:
                     quantize=str(zimage_mlx_model.get("quantize") or "4"),
                     mask_grow=_as_int(mask_feather, 40, 0, 128, "mask_feather"),
                     mask_blur=3,
+                    mirror_fill=True,
                     out_path=out_path,
                     on_progress=on_progress,
                     on_log=on_log,

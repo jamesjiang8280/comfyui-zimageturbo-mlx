@@ -298,6 +298,12 @@ Two practical notes that came out of the sweep:
 * **Crop black borders first.** This photo carries 45 px / 35 px of pure black on the left/right; that
   edge is what looked like a "seam" (110 → 41 luma across one pixel). After cropping it the same
   pipeline looked continuous.
+* **Give the band mirrored content (`--mirror-fill`, on by default).** Filling with the graph's grey
+  pad makes the model invent water right up to the subject's silhouette; mirroring the adjacent
+  content into the band first means it has hair/body/water to continue. This is what finally made the
+  left band continue the hair and the right band continue the hip instead of cutting them off.
+* **Say what should continue in the prompt.** "黑色长发向左侧延伸，白色比基尼与薄纱裙向右侧延续，
+  画面连续" — without it the model fills the band with generic water.
 * **Feather outward, not inward.** Blurring the mask symmetrically drags the padded grey into the new
   area (a visible grey strip); dilating first (`mask_grow`) puts the transition on real photo pixels.
 
