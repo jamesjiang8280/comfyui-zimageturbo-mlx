@@ -274,6 +274,33 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### True latent inpainting (mask = only repaint that area)
+
+Connecting `mask` to the Sampler no longer composites afterwards — it switches to `scripts/
+zimage_inpaint_run.py`, which runs the denoise loop itself and pins the unmasked region to the
+*original latents, noised to the current sigma*, at every step (the ComfyUI `VAEEncodeForInpaint`
+algorithm). Only the white area is generated, so there is no second rendering to seam against.
+
+| input | meaning |
+|---|---|
+| `mask` | white = repaint, black = keep pixel-exact |
+| `mask_feather` | dilate the mask outward by N px before feathering (default 40) |
+
+Measured on a 2048×1536 pool photo, extended to 1376×768 (176 px bands), 8 steps:
+
+| approach | subject change | band | seam |
+|---|---|---|---|
+| img2img + post-composite (old) | 2.6 | filled | black/grey stripe, boundary gradient 25× the image average |
+| **latent inpainting** | **4.2** | filled with real water | no stripe; boundary gradient 6.2 → **4.9** with feather 40 |
+
+Two practical notes that came out of the sweep:
+
+* **Crop black borders first.** This photo carries 45 px / 35 px of pure black on the left/right; that
+  edge is what looked like a "seam" (110 → 41 luma across one pixel). After cropping it the same
+  pipeline looked continuous.
+* **Feather outward, not inward.** Blurring the mask symmetrically drags the padded grey into the new
+  area (a visible grey strip); dilating first (`mask_grow`) puts the transition on real photo pixels.
+
 ### Mask / outpainting (扩图)
 
 The Sampler takes an optional `mask` (`MASK`): **white = regenerate, black = keep the input

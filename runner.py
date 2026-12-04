@@ -384,6 +384,53 @@ def render_control_hint(
     return out_path
 
 
+def run_inpaint(
+    *,
+    python: str,
+    model: str,
+    image_path: Path,
+    mask_path: Path,
+    prompt: str,
+    width: int,
+    height: int,
+    steps: int = 8,
+    seed: int = 42,
+    quantize: str = "4",
+    mask_grow: int = 24,
+    mask_blur: int = 3,
+    out_path: Path,
+    on_progress: Callable[[int, int], None] | None = None,
+    on_log: Callable[[str], None] | None = None,
+    should_cancel: Callable[[], bool] | None = None,
+) -> Path:
+    """True latent inpainting (masked diffusion), not post-composite."""
+    script = Path(__file__).resolve().parent / "scripts" / "zimage_inpaint_run.py"
+    if not script.is_file():
+        raise ZImageRunError(f"找不到 inpaint 脚本：{script}")
+    cmd = [
+        python, str(script),
+        "--model", model,
+        "--image", str(image_path),
+        "--mask", str(mask_path),
+        "--prompt", prompt,
+        "--width", str(width), "--height", str(height),
+        "--steps", str(steps), "--seed", str(seed),
+        "--mask-grow", str(max(0, int(mask_grow))),
+        "--mask-blur", str(max(0, int(mask_blur))),
+        "--output", str(out_path),
+    ]
+    if quantize and quantize != "bf16":
+        cmd += ["--quantize", quantize]
+    mode = f"局部重绘（inpaint，羽化 {mask_grow}px）"
+    _say(f"[zimage-mlx] 开始{mode} {width}x{height} steps={steps} seed={seed} "
+         f"quant={quantize} model={Path(model).name}")
+    stream_process(cmd, label="inpaint", on_progress=on_progress, on_log=on_log,
+                   should_cancel=should_cancel, out_path=out_path)
+    if not out_path.is_file():
+        raise ZImageRunError("inpaint 正常退出但没有产出图片。")
+    return out_path
+
+
 def run_generate(
     *,
     python: str,

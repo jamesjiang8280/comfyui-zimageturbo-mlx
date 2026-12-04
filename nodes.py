@@ -39,7 +39,7 @@ import torch
 from PIL import Image
 
 from .runner import (ZImageRunError, _say, find_python, render_control_hint,
-                     run_controlnet, run_generate)
+                     run_controlnet, run_generate, run_inpaint)
 
 try:  # optional: progress bar + interruption, only available inside ComfyUI
     import comfy.model_management as comfy_mm
@@ -128,6 +128,20 @@ def _tensor_to_pil(image: torch.Tensor) -> Image.Image:
     if arr.ndim == 4:
         arr = arr[0]
     return Image.fromarray(arr, "RGBA" if arr.shape[-1] == 4 else "RGB")
+
+
+def _mask_to_pil(mask: torch.Tensor, width: int, height: int) -> Image.Image:
+    """ComfyUI MASK ([H,W] / [B,H,W]) -> 8-bit L image at canvas size."""
+    m = mask.detach().float()
+    if m.dim() == 4:
+        m = m[..., 0]
+    if m.dim() == 3:
+        m = m[0]
+    arr = np.clip(m.cpu().numpy(), 0.0, 1.0)
+    img = Image.fromarray((arr * 255).astype(np.uint8), "L")
+    if img.size != (width, height):
+        img = img.resize((width, height), Image.BILINEAR)
+    return img
 
 
 def _composite_with_mask(
@@ -641,12 +655,12 @@ class ZImageMlxSampler:
                 ),
                 "mask": (
                     "MASK",
-                    {"tooltip": "遮罩：白=重新生成，黑=保留原图（接 ImagePadForOutpaint 的 MASK 即可扩图）"},
+                    {"tooltip": "遮罩：白=重新生成（潜空间重绘），黑=逐像素保留原图"},
                 ),
                 "mask_feather": (
                     "INT",
-                    {"default": 0, "min": 0, "max": 256, "step": 8,
-                     "tooltip": "额外柔化遮罩边缘的像素数，0=沿用遮罩自身的羽化"},
+                    {"default": 40, "min": 0, "max": 128, "step": 8,
+                     "tooltip": "遮罩向外扩张的像素数（羽化宽度）：越大过渡越柔，但会吃掉更多原图边缘"},
                 ),
                 "image_strength": (
                     "FLOAT",
@@ -755,6 +769,35 @@ class ZImageMlxSampler:
             if control and zimage_mlx_model.get("step_cache"):
                 _say("[ZImage-MLX] 提示：EasyCache 只作用于文生图/图生图；"
                      "ControlNet 走的是另一套 CLIs，本次不使用步缓存")
+
+            if mask is not None and init_image is not None:
+                canvas_path = tmp_dir / "canvas.png"
+                mask_path = tmp_dir / "mask.png"
+                _tensor_to_pil(init_image).save(canvas_path)
+                _mask_to_pil(mask, width, height).save(mask_path)
+                _say(f"[ZImage-MLX] 走潜空间 inpaint：只重绘遮罩区，遮罩外保持原图"
+                     f"（向外扩张 {_as_int(mask_feather, 24, 0, 128, 'mask_feather')}px）")
+                out_path = tmp_dir / "inpaint.png"
+                run_inpaint(
+                    python=zimage_mlx_model["python"],
+                    model=zimage_mlx_model["model"],
+                    image_path=canvas_path,
+                    mask_path=mask_path,
+                    prompt=prompt,
+                    width=width,
+                    height=height,
+                    steps=steps,
+                    seed=seed,
+                    quantize=str(zimage_mlx_model.get("quantize") or "4"),
+                    mask_grow=_as_int(mask_feather, 40, 0, 128, "mask_feather"),
+                    mask_blur=3,
+                    out_path=out_path,
+                    on_progress=on_progress,
+                    on_log=on_log,
+                    should_cancel=should_cancel,
+                )
+                result = _pil_to_tensor(Image.open(out_path))
+                return (result,)
 
             if control:
                 hint = tmp_dir / "control.png"
