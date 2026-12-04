@@ -290,6 +290,19 @@ ComfyUI 的工作流 JSON 里 `widgets_values` **按位置**对应 `object_info`
 
 验证方法：把工作流 JSON 按同一套位置规则转成 API prompt 再 `POST /prompt`，能跑通就说明参数没错位。
 
+### 为什么 inpaint 路径以前没有逐步骤进度
+
+`stream_process` 只认 tqdm 的 `3/9 [` 格式，而 `zimage_inpaint_run.py` 打印的是
+`[inpaint] step 3/9 sigma=…`，正则匹配不上 → 既没有控制台进度条，也不会触发
+`on_progress`（所以节点上的百分比同样不动）。
+
+修复：加了第二条正则 `step\s+(\d+)\s*/\s*(\d+)`，两条路径（tqdm / 自研驱动）都能解析。
+
+```
+[zimage-mlx] 采样 [█████████████░░░░░░░░░░░] 5/9  55%  已用 5s  剩余 4s
+[zimage-mlx] 采样 [████████████████████████] 9/9 100%  已用 12s
+```
+
 ### 实时进度（节点上的百分比）
 
 采样器现在同时给出两层进度：

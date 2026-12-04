@@ -29,7 +29,8 @@ from typing import Callable
 MODULE = "mflux.models.z_image.cli.z_image_turbo_generate"
 
 # tqdm (stderr): "  6/9 [00:05<00:02,  1.20it/s]"  or  " 67%|####  | 6/9 [..."
-STEP_RE = re.compile(r"(\d+)\s*/\s*(\d+)\s*\[")
+STEP_RE = re.compile(r"(\d+)\s*/\s*(\d+)\s*\[")          # tqdm  " 3/9 [00:12<"
+STEP_RE_INPAINT = re.compile(r"step\s+(\d+)\s*/\s*(\d+)")   # our driver "[inpaint] step 3/9 sigma=..."
 
 RATE_RE = re.compile(r"(\d+\.\d+\s*(?:s/it|it/s))")
 # mflux's non-step phases, so a long load/reload doesn't look frozen
@@ -255,6 +256,8 @@ def stream_process(
             on_log(line)
 
         m = STEP_RE.search(line)
+        if m is None:
+            m = STEP_RE_INPAINT.search(line)
         if m:
             step, total = int(m.group(1)), int(m.group(2))
             if on_progress:
@@ -560,6 +563,8 @@ def run_generate(
             on_log(line)
 
         m = STEP_RE.search(line)
+        if m is None:
+            m = STEP_RE_INPAINT.search(line)
         if m:
             step, total = int(m.group(1)), int(m.group(2))
             if on_progress:
