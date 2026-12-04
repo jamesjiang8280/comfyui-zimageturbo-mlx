@@ -274,6 +274,26 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### MAT 预填充（已下载并实测）
+
+MAT（Mask-Aware Transformer，Places512）已放到 `~/ComfyUI-Shared/models/inpaint/MAT_Places_512_fp16.safetensors`
+（119 MB，来自 `spacepxl/MAT-inpainting-fp16`；加载器用 chaiNNer/spandrel 的 `mat` 包，Acly 的
+ComfyUI-Inpaint-Nodes 自带）。
+
+实测（1376×768、9 步、mask_grow 40）：
+
+| 预填充 | Z-Image denoise | 左带 | 右带 | 备注 |
+|---|---|---|---|---|
+| 无（灰） | 1.0 | 灰 | 灰 | 会被原样保留 |
+| Telea | 0.6 / 0.75 | 灰/糊 | 灰 | 不值得保留 |
+| Telea | 1.0 | 瓷砖尺度对，但有白色伪影 | 水面 | 渐进 3 段时最好 |
+| **MAT** | 0.6 | 偏玻璃感 | 水面 | 保守，细节少 |
+| **MAT** | **0.8** | 蓝色大瓷砖（尺度偏大） | 水面自然 | **无伪影，整体最干净** |
+
+结论：MAT 预填充能把“死灰带”彻底消掉，但它的填充分辨率固定 512，放大会让瓷砖尺度偏大；
+Telea + 1.0 反而保住了尺度。要两者兼得，需要**把 MAT 只作用在窄带上**（裁 512 上下文 → 填充 → 贴回），
+这是下一步可做的事。
+
 ### 渐进式扩图（本地可用的最佳方案）
 
 MAT/LaMa 权重在当前网络下拿不到（HF 上只有 ONNX 版，但它引用缺失的 `mat.safetensors` 外部数据；
