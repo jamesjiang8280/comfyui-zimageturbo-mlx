@@ -274,6 +274,32 @@ different naming scheme fail with `240 of the 240 layers … could not be applie
 collection `hina_zImageTurbo_asianMix_v7.0-R-rev1_fp32.safetensors` is one of those — the runner now
 appends a hint explaining it is a LoRA/model mapping mismatch rather than a broken file.
 
+### 渐进式扩图（本地可用的最佳方案）
+
+MAT/LaMa 权重在当前网络下拿不到（HF 上只有 ONNX 版，但它引用缺失的 `mat.safetensors` 外部数据；
+GitHub 也不可达），所以改用**分段扩图**达到类似效果：每次只扩几十像素，让新区域紧贴“刚刚生成好的内容”。
+
+实测（图 939×768 → 1376×768，9 步，denoise 1.0，prefill opencv）：
+
+| 阶段 | 画布 | 每侧新增 |
+|---|---|---|
+| 1 | 1088×768 | 74 px |
+| 2 | 1248×768 | 80 px |
+| 3 | 1376×768 | 64 px |
+
+结果左壁瓷砖透视连续、头发延续、右侧髋部与水面接上，**明显优于一次性扩 218px**（后者会出现悬空的手、
+瓷砖尺度突变）。代价是 3 次采样（≈3 分钟）。
+
+脚本用法（三段串联）：
+
+```bash
+# 每段都用上一段的输出作为下一段的底图
+python zimage_inpaint_run.py --image stage1.png --mask stage1_mask.png \
+    --prefill opencv --denoise 1.0 --width 1088 --height 768 ...
+```
+
+注意 `denoise` 在 prefill=opencv 时要 **1.0**：0.6~0.75 会保留 Telea 抹出的灰，反而更糟。
+
 ### 参考工作流解析：预填充 + 部分去噪
 
 社区那套「超高清 Z-Image 扩图」不是纯扩散重绘，而是三段式：
