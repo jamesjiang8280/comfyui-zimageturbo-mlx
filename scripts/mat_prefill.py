@@ -57,14 +57,32 @@ def run_mat(model, image: Image.Image, mask: Image.Image) -> Image.Image:
     return Image.fromarray((arr * 255).astype(np.uint8))
 
 
-def cosine_weight(h: int, w: int) -> np.ndarray:
+def blend_weight(h: int, w: int, kind: str = "hanning", sharpness: float = 1.0) -> np.ndarray:
+    """Per-window weight used when overlapping tiles are averaged together.
+
+    hanning  — smooth bell, no visible seams (default)
+    linear   — triangular ramp, slightly flatter centre
+    gaussian — bell whose width is set by --blend-sharpness (>1 = tighter)
+    average  — flat 1.0, i.e. plain averaging; seams show up where windows disagree
+    """
+    if kind == "average":
+        return np.ones((h, w), np.float32)
+    if kind == "linear":
+        wy = np.bartlett(max(h, 2))[:, None]
+        wx = np.bartlett(max(w, 2))[None, :]
+        return np.maximum(wy * wx, 1e-3)
+    if kind == "gaussian":
+        yy = np.linspace(-1, 1, max(h, 2))[:, None]
+        xx = np.linspace(-1, 1, max(w, 2))[None, :]
+        sigma = max(0.05, 0.5 / max(sharpness, 1e-3))
+        return np.maximum(np.exp(-(xx ** 2 + yy ** 2) / (2 * sigma ** 2)), 1e-3)
     wy = np.hanning(max(h, 2))[:, None]
     wx = np.hanning(max(w, 2))[None, :]
-    w = wy * wx
-    return np.maximum(w, 1e-3)
+    return np.maximum(wy * wx, 1e-3)
 
 
-def prefill_crop(model, canvas: Image.Image, mask: Image.Image, context: int) -> Image.Image:
+def prefill_crop(model, canvas: Image.Image, mask: Image.Image, stride: int = 256,
+                 blend: str = "hanning", sharpness: float = 1.0) -> Image.Image:
     """Tile 512 windows over the masked band at native resolution and blend."""
     W, H = canvas.size
     src = np.asarray(canvas, np.float32)
@@ -72,10 +90,11 @@ def prefill_crop(model, canvas: Image.Image, mask: Image.Image, context: int) ->
     acc = np.zeros((H, W, 3), np.float32)
     wsum = np.zeros((H, W, 1), np.float32)
 
-    ys = list(range(0, max(1, H - SIZE + 1), SIZE // 2)) or [0]
+    stride = max(32, min(int(stride), SIZE))
+    ys = list(range(0, max(1, H - SIZE + 1), stride)) or [0]
     if H > SIZE and ys[-1] != H - SIZE:
         ys.append(H - SIZE)
-    xs = list(range(0, max(1, W - SIZE + 1), SIZE // 2)) or [0]
+    xs = list(range(0, max(1, W - SIZE + 1), stride)) or [0]
     if W > SIZE and xs[-1] != W - SIZE:
         xs.append(W - SIZE)
 
@@ -86,7 +105,7 @@ def prefill_crop(model, canvas: Image.Image, mask: Image.Image, context: int) ->
             if win_mask.getextrema()[1] == 0:          # nothing to fill here
                 continue
             filled = np.asarray(run_mat(model, win_img, win_mask), np.float32)
-            w = cosine_weight(SIZE, SIZE)[:, :, None]
+            w = blend_weight(SIZE, SIZE, blend, sharpness)[:, :, None]
             acc[y:y + SIZE, x:x + SIZE] += filled * w
             wsum[y:y + SIZE, x:x + SIZE] += w
 
@@ -95,7 +114,9 @@ def prefill_crop(model, canvas: Image.Image, mask: Image.Image, context: int) ->
     # only replace the masked area; everything else stays byte-identical
     a = msk[:, :, None]
     out = src * (1 - a) + blended * a
-    print(f"[mat] crop prefill: {len(ys)}x{len(xs)} windows of {SIZE}px", flush=True)
+    print(f"[mat] crop prefill: {len(ys)}x{len(xs)} windows of {SIZE}px, "
+          f"stride={stride}, blend={blend}"
+          + (f"(sharpness={sharpness:.2f})" if blend == "gaussian" else ""), flush=True)
     return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
 
 
@@ -119,6 +140,12 @@ def main() -> int:
     ap.add_argument("--weights", required=True)
     ap.add_argument("--mat-pkg", default="", help="directory containing the `mat` package")
     ap.add_argument("--mode", choices=["crop", "full"], default="crop")
+    ap.add_argument("--stride", type=int, default=256,
+                    help="window stride for crop mode (32..512, smaller = more overlap, slower)")
+    ap.add_argument("--blend", choices=["hanning", "linear", "gaussian", "average"],
+                    default="hanning", help="overlap blend kernel")
+    ap.add_argument("--blend-sharpness", type=float, default=1.0,
+                    help="gaussian only: >1 narrows the bell (less blending at window edges)")
     args = ap.parse_args()
 
     canvas = Image.open(args.canvas).convert("RGB")
@@ -143,8 +170,8 @@ def main() -> int:
         return 2
 
     model = load_model(pkg, weights)
-    out = prefill_crop(model, canvas, mask, 0) if args.mode == "crop" \
-        else prefill_full(model, canvas, mask)
+    out = (prefill_crop(model, canvas, mask, args.stride, args.blend, args.blend_sharpness)
+           if args.mode == "crop" else prefill_full(model, canvas, mask))
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     out.save(args.out)
     print(f"[mat] wrote {args.out}", flush=True)

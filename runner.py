@@ -393,6 +393,9 @@ def run_mat_prefill(
     weights: Path,
     mat_pkg: str = "",
     mode: str = "crop",
+    stride: int = 256,
+    blend: str = "hanning",
+    blend_sharpness: float = 1.0,
 ) -> Path:
     """MAT pre-fill in a 512-window pass (needs torch -> run with ComfyUI's python)."""
     script = Path(__file__).resolve().parent / "scripts" / "mat_prefill.py"
@@ -400,6 +403,9 @@ def run_mat_prefill(
            "--out", str(out_path), "--weights", str(weights), "--mode", mode]
     if mat_pkg:
         cmd += ["--mat-pkg", str(mat_pkg)]
+    if mode == "crop":
+        cmd += ["--stride", str(int(stride)), "--blend", str(blend),
+                "--blend-sharpness", f"{float(blend_sharpness):.2f}"]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     if proc.returncode != 0 or not out_path.is_file():
         detail = (proc.stdout or "") + (proc.stderr or "")

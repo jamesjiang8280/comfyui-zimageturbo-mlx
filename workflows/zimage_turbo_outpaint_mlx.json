@@ -175,6 +175,8 @@
         9,
         42,
         "mat-crop",
+        128,
+        "gaussian",
         0.85,
         40,
         0.15
@@ -229,7 +231,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "扩图：ImagePadForOutpaint 左右 218 -> 1376x768，接 mask\nprefill=mat-crop（需 ComfyUI-Inpaint-Nodes + models/inpaint/MAT_*.safetensors）\ndenoise 0.85：只精修 MAT 的预填充，纹理尺度与原图一致\n无 MAT 时用 prefill=opencv + denoise 1.0（会有轻微伪影）"
+        "扩图：ImagePadForOutpaint 左右 218 -> 1376x768，接 mask\nprefill=mat-crop + mat_stride=128 + mat_blend=gaussian（最平滑）\ndenoise 0.85：只精修 MAT 预填充，纹理尺度与原图一致\nstride 越小重叠越多越慢（256≈20s，128≈40s）；blend=average 会出现窗口接缝"
       ]
     }
   ],

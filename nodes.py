@@ -691,6 +691,16 @@ class ZImageMlxSampler:
                      "tooltip": "空区预填充：none=上游已填好；mat-crop=MAT 512 窗口（尺度正确，推荐）；"
                                 "mat=MAT 整图缩放；opencv=Telea；mirror=镜像"},
                 ),
+                "mat_stride": (
+                    "INT",
+                    {"default": 256, "min": 32, "max": 512, "step": 32,
+                     "tooltip": "MAT 分块步长：越小重叠越多、越慢但越平滑；512=不重叠"},
+                ),
+                "mat_blend": (
+                    ["hanning", "linear", "gaussian", "average"],
+                    {"default": "hanning",
+                     "tooltip": "窗口融合权重：hanning 最平滑；average 会出现窗口接缝"},
+                ),
                 "denoise": (
                     "FLOAT",
                     {"default": 0.6, "min": 0.1, "max": 1.0, "step": 0.05,
@@ -732,6 +742,8 @@ class ZImageMlxSampler:
         mask: torch.Tensor | None = None,
         mask_feather: int = 0,
         prefill: str = "none",
+        mat_stride: int = 256,
+        mat_blend: str = "hanning",
         denoise: float = 0.6,
         control: dict[str, Any] | None = None,
     ):
@@ -836,6 +848,8 @@ class ZImageMlxSampler:
                         weights=weights,
                         mat_pkg=mat_pkg_dir(),
                         mode="crop" if prefill_name == "mat-crop" else "full",
+                        stride=_as_int(mat_stride, 256, 32, 512, "mat_stride"),
+                        blend=str(mat_blend),
                     )
                     canvas_path = prefilled
                 _say(f"[ZImage-MLX] 走潜空间 inpaint：只重绘遮罩区，遮罩外保持原图"
