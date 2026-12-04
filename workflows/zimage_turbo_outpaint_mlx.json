@@ -117,11 +117,11 @@
         "Node name for S&R": "ImagePadForOutpaint"
       },
       "widgets_values": [
+        176,
         0,
-        256,
+        176,
         0,
-        0,
-        40
+        0
       ],
       "title": "外补画板"
     },
@@ -174,7 +174,7 @@
         768,
         8,
         31,
-        160,
+        192,
         0.15
       ]
     },
@@ -227,7 +227,7 @@
         "Node name for S&R": "Note"
       },
       "widgets_values": [
-        "扩图：ImagePadForOutpaint 输出 IMAGE+MASK（白=新区域）\nimage_strength 是保留度，要重画留白区就得调低（0.15~0.3）\n接 mask 保留原图 / 不接 mask 整张重绘更无缝"
+        "扩图（实测最优）：ImagePadForOutpaint 左右各 176 -> 1376x768，羽化 0\n采样器：接 mask，image_strength 0.15，mask_feather 192\n主体只改动 ~4（几乎原样），左右两侧由模型补出泳池内容\n注意：image_strength 是保留度，>0.4 会把灰边原样留下"
       ]
     }
   ],
