@@ -430,6 +430,19 @@ python zimage_inpaint_run.py --image stage1.png --mask stage1_mask.png \
 
 注意 `denoise` 在 prefill=opencv 时要 **1.0**：0.6~0.75 会保留 Telea 抹出的灰，反而更糟。
 
+### 模型路径自动发现（换安装目录不会失效）
+
+ComfyUI 的共享目录换过位置（`~/ComfyUI-Shared` → `~/Comfy/ComfyUI-Shared`），写死路径会直接导致
+「找不到 MAT 权重」「下拉里没有本地模型」。现在的查找顺序：
+
+1. `folder_paths.get_folder_paths(<子目录>)`（尊重 `extra_model_paths.yaml`）
+2. `~/ComfyUI-Shared/models/<子目录>`
+3. `~/Comfy/ComfyUI-Shared/models/<子目录>`
+4. `~/*/ComfyUI-Shared/models/<子目录>` 与 `~/*/Comfy/ComfyUI-Shared/models/<子目录>`
+
+`mlx_root()`（模型下拉）、`mat_weights_path()`（MAT 权重）、`lora_root()`（LoRA 下拉）都走这套逻辑，
+也可以分别用 `ZIMAGE_MLX_MODELS_DIR` / `ZIMAGE_MLX_LORAS_DIR` / `ZIMAGE_MLX_MAT_PKG` 覆盖。
+
 ### 参考工作流解析：预填充 + 部分去噪
 
 社区那套「超高清 Z-Image 扩图」不是纯扩散重绘，而是三段式：

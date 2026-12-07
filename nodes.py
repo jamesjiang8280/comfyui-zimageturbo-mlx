@@ -203,10 +203,45 @@ def _pil_to_tensor(image: Image.Image) -> torch.Tensor:
     return torch.from_numpy(arr)[None, ...]
 
 
+def _model_dirs(sub: str) -> list[Path]:
+    """Candidate dirs for a models/* subfolder, newest layout first.
+
+    ComfyUI installs move around (`~/ComfyUI-Shared` today, `~/Comfy/ComfyUI-Shared`
+    tomorrow), and extra_model_paths can point anywhere, so ask ComfyUI first and
+    then fall back to the usual shared roots.
+    """
+    out: list[Path] = []
+    try:
+        import folder_paths  # type: ignore
+
+        for p in folder_paths.get_folder_paths(sub):
+            out.append(Path(p).expanduser())
+    except Exception:
+        pass
+    roots = [Path.home() / "ComfyUI-Shared" / "models",
+             Path.home() / "Comfy" / "ComfyUI-Shared" / "models"]
+    try:
+        roots += sorted(Path.home().glob("*/ComfyUI-Shared/models"))
+        roots += sorted(Path.home().glob("*/Comfy/ComfyUI-Shared/models"))
+    except Exception:
+        pass
+    for r in roots:
+        out.append(r / sub)
+    seen, uniq = set(), []
+    for d in out:
+        if str(d) not in seen:
+            seen.add(str(d))
+            uniq.append(d)
+    return uniq
+
+
 def mlx_root() -> Path:
     env = os.environ.get("ZIMAGE_MLX_MODELS_DIR", "").strip()
     if env:
         return Path(os.path.expanduser(env))
+    for d in _model_dirs("MLX"):
+        if d.is_dir():
+            return d
     return Path.home() / "ComfyUI-Shared" / "models" / "MLX"
 
 
@@ -215,15 +250,8 @@ def default_model_dir() -> Path:
 
 
 def mat_weights_path() -> Path | None:
-    """First MAT_*.safetensors under ComfyUI's models/inpaint (or the shared dir)."""
-    roots = [Path.home() / "ComfyUI-Shared" / "models" / "inpaint"]
-    try:
-        import folder_paths
-
-        roots.insert(0, Path(folder_paths.models_dir) / "inpaint")
-    except Exception:
-        pass
-    for root in roots:
+    """First MAT_*.safetensors found under any ComfyUI models/inpaint dir."""
+    for root in _model_dirs("inpaint"):
         if root.is_dir():
             for f in sorted(root.glob("MAT_*.safetensors")):
                 return f
@@ -247,16 +275,11 @@ def lora_root() -> Path:
     env = os.environ.get("ZIMAGE_MLX_LORAS_DIR", "").strip()
     if env:
         return Path(os.path.expanduser(env))
-    try:
-        import folder_paths  # ComfyUI runtime
-
-        for base in folder_paths.get_folder_paths("loras"):
-            cand = Path(base) / "z-image"
-            if cand.is_dir():
-                return cand
-        return Path(folder_paths.get_folder_paths("loras")[0]) / "z-image"
-    except Exception:
-        return Path.home() / "ComfyUI-Shared" / "models" / "loras" / "z-image"
+    for base in _model_dirs("loras"):
+        cand = base / "z-image"
+        if cand.is_dir():
+            return cand
+    return Path.home() / "ComfyUI-Shared" / "models" / "loras" / "z-image"
 
 
 def lora_options() -> list[str]:
