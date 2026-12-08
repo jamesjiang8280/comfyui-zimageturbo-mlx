@@ -194,7 +194,12 @@ def build_command(
         if quantize and quantize != "bf16":
             cmd += ["--quantize", quantize]
         if image_path is not None:
-            cmd += ["--image", str(image_path), str(float(image_strength))]
+            # scripts/zimage_turbo_run.py declares --image and --image-strength
+            # separately (unlike mflux's own --image PATH [STRENGTH ...]).
+            cmd += [
+                "--image", str(image_path),
+                "--image-strength", str(float(image_strength)),
+            ]
         cmd += lora_args
         return cmd
 
